@@ -120,7 +120,7 @@ export function createObstacles(world) {
     const dx = cx - x, dz = cz - z, dl = Math.hypot(dx, dz);
     if (dl > 0.05) {
       const k = 0.12 / dl;
-      if (Math.abs(standHeight(x + dx * k, z + dz * k, null) - sy) > 0.3) return false; // cliff face or step
+      if (Math.abs(standHeight(x + dx * k, z + dz * k, null) - sy) > 0.2) return false; // cliff face or step (rock slopes rise ~0.23 over this probe)
     }
     return true;
   }

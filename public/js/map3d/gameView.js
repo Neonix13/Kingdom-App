@@ -190,6 +190,13 @@ export async function mountGameView(bridge, { container }) {
   } catch (e) {
     console.warn('[3D] unit layer unavailable', e);
   }
+  let fx = null;
+  try {
+    fx = (await import('./fx3d.js')).createCombatFx(world);
+  } catch (e) {
+    console.warn('[3D] combat effects unavailable', e);
+  }
+  const CAVALRY = /cavalier|char/;
 
   const preview = createPathPreview(world);
   const ordersLayer = createOrdersLayer(world, { tint: true }); // moves of this turn: in the player's colour
@@ -845,10 +852,22 @@ export async function mountGameView(bridge, { container }) {
             if (log.targetKilled) ui.floatText(tA.clone().setY(tA.y + 0.3), 'Détruite !', 'kill', impact + 0.5);
           }
           if (att && log.counterDmgReceived) ui.floatText(anchorOf(att).clone(), `-${log.counterDmgReceived}`, '', impact + 0.6);
+          if (fx && tgt && log.hit !== false) {
+            const p = anchorOf(tgt);
+            fx.impact(p.x, world.groundHeight(p.x, p.z), p.z, { ranged: !!log.ranged, killed: !!log.targetKilled, delay: impact });
+          }
           // slow-motion shot on the unit that is finished off
           const victim = log.targetKilled ? tgt : log.attackerKilled ? att : null;
           const killer = victim === tgt ? att : tgt;
           if (victim) killCam.trigger(anchorOf(victim), killer ? anchorOf(killer) : null, { delay: Math.max(0, impact - 0.25) });
+        }
+      } else if (event === 'motivate_result' && fx && data.success && data.generalId != null) {
+        const g = shownUnits.find((x) => x.id === data.generalId);
+        if (g) { const p = anchorOf(g); fx.aura(p.x, world.groundHeight(p.x, p.z), p.z); }
+      } else if (event === 'unit_move_anim' && fx && data.path && data.path.length) {
+        const u = shownUnits.find((x) => x.id === data.unitId);
+        if (u && CAVALRY.test(u.typeId || '')) {
+          fx.trail(() => { const a = units3d && units3d.getAnchor(u.id); return a ? { x: a.x, y: world.groundHeight(a.x, a.z), z: a.z } : null; }, 0.4 * data.path.length + 0.3);
         }
       } else if (event === 'ambush') {
         world.layers.addPing(data.q, data.r, '#ff3020');

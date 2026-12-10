@@ -7,7 +7,9 @@ Vue d'ensemble du projet pour s'y retrouver. Les détails sont dans les autres f
 npm install
 node --watch server.js        # http://localhost:3000 (redémarre tout seul quand un fichier serveur change)
 npm test                      # tests automatiques (node:test)
+npm run test:visual           # contrôle visuel de la vue 3D (Edge headless, serveur local lancé)
 ```
+`npm run test:visual` ouvre chaque carte 3D (et la démo des unités) dans Microsoft Edge sans fenêtre, échoue sur toute erreur console, image vide ou écart trop grand avec les images de référence de `tests/visual/` ; `npm run test:visual -- --update` régénère ces références après un changement visuel voulu.
 Les parties sont gardées en mémoire : un redémarrage du serveur les efface (les joueurs reviennent au menu).
 Mot de passe admin local : `config.local.json` → `{ "adminPassword": "…" }` (fichier non versionné) ou variable `ADMIN_PASSWORD`.
 

@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeNoise2D, makeRng, fbm2, ridged2, makeTileableNoiseData } from './noise.js';
 import { G, installHeightFog, patchLit } from './shaderPatches.js';
 import { createWaterMaterial } from './water.js';
+import { makeWarp, blurLevels, refineWhere, diffuseWithBarriers, slopeCorrectionWeight } from './terrainField.js';
 import * as VEG from './vegetation.js';
 import { createPost, QualityGovernor, COLOR_PRESETS } from './post.js';
 import { bakeObstacleHeights, createCameraGuard } from './cameraGuard.js';
@@ -21,10 +22,10 @@ export async function createWorld(opts = {}) {
 
 // --- Constants ---
 const HEX_SIZE = 1.0;
-const HEX_HEIGHT_STEP = 1.0;
+const HEX_HEIGHT_STEP = 0.6;
 const WATER_LEVEL = 0.35;
 const RIVERBED_HEIGHT = 0.1;
-const STREAM_DEPTH = 0.3;
+const STREAM_DEPTH = 0.22;
 const sqrt3 = Math.sqrt(3);
 
 
@@ -185,8 +186,55 @@ const TERRAIN_TEX_PATHS = [
   'assets/textures/cliff-rock.png',
   'assets/textures/dry-grass.png',
 ];
-const terrainTextures = TERRAIN_TEX_PATHS.map(p => {
-  const t = texLoader.load(p);
+// Relief of each terrain texture, derived from its luminance once loaded: one layer per texture,
+// RG = surface normal (tangent space, x along world X, y along world Z), B = height
+const RELIEF_RES = 512;
+const reliefData = new Uint8Array(RELIEF_RES * RELIEF_RES * 4 * TERRAIN_TEX_PATHS.length);
+for (let i = 0; i < reliefData.length; i += 4) { reliefData[i] = 128; reliefData[i + 1] = 128; reliefData[i + 2] = 128; reliefData[i + 3] = 255; }
+const reliefTex = new THREE.DataArrayTexture(reliefData, RELIEF_RES, RELIEF_RES, TERRAIN_TEX_PATHS.length);
+reliefTex.wrapS = reliefTex.wrapT = THREE.RepeatWrapping;
+reliefTex.magFilter = THREE.LinearFilter;
+reliefTex.minFilter = THREE.LinearMipmapLinearFilter;
+reliefTex.generateMipmaps = true;
+reliefTex.needsUpdate = true;
+const reliefStrength = { value: 1 };
+function bakeRelief(img, layer) {
+  const R = RELIEF_RES;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = R;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, R, R);
+  const px = ctx.getImageData(0, 0, R, R).data;
+  const lum = new Float32Array(R * R);
+  for (let i = 0; i < R * R; i++) lum[i] = (px[i * 4] * 0.3 + px[i * 4 + 1] * 0.55 + px[i * 4 + 2] * 0.15) / 255;
+  const w = (v) => (v + R) % R;
+  const h = new Float32Array(R * R);
+  let lo = 1, hi = 0;
+  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
+    let s = 0;
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) s += lum[w(j + dj) * R + w(i + di)];
+    const v = s / 9;
+    h[j * R + i] = v;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  const span = Math.max(1e-3, hi - lo);
+  const S = 7 / span;
+  const base = layer * R * R * 4;
+  for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
+    // image rows go down while v goes up: row j is stored at R-1-j, and +v is the row above
+    const gx = (h[j * R + w(i + 1)] - h[j * R + w(i - 1)]) * 0.5 * S;
+    const gz = (h[w(j - 1) * R + i] - h[w(j + 1) * R + i]) * 0.5 * S;
+    const l = Math.hypot(gx, gz, 1);
+    const o = base + ((R - 1 - j) * R + i) * 4;
+    reliefData[o] = Math.round((0.5 - 0.5 * gx / l) * 255);
+    reliefData[o + 1] = Math.round((0.5 - 0.5 * gz / l) * 255);
+    reliefData[o + 2] = Math.round((h[j * R + i] - lo) / span * 255);
+  }
+  reliefTex.needsUpdate = true;
+}
+const terrainTextures = TERRAIN_TEX_PATHS.map((p, i) => {
+  const t = texLoader.load(p, (tx) => bakeRelief(tx.image, i));
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = maxAniso;
@@ -265,7 +313,6 @@ function parseSeg(segKey) {
   return { q1, r1, q2, r2 };
 }
 const streamEdges = [];
-const streamCornerKeys = new Set();
 const footbridges = [];
 const gateways = [];
 for (const [segKey, type] of Object.entries(segmentData)) {
@@ -279,9 +326,47 @@ for (const [segKey, type] of Object.entries(segmentData)) {
     continue;
   }
   streamEdges.push({ ...s, a: ec[0], b: ec[1], type });
-  streamCornerKeys.add(getCornerKey(ec[0].x, ec[0].z));
-  streamCornerKeys.add(getCornerKey(ec[1].x, ec[1].z));
   if (type === 'passerelle') footbridges.push({ ...s, a: ec[0], b: ec[1] });
+}
+// Streams drawn as continuous courses: the hex edges they follow (the rule keeps them there) are joined into chains, each
+// drawn as a smooth curve through the edge midpoints; a chain reaching a river runs on into it
+const streamChains = [];
+const streamJunctions = [];
+// filled with the terrain: [{ pts: [{ x, z, bed, s }], len, toWater }], downstream last
+const streamCourses = [];
+// foot of every rock face (for the scree): [{ x0, z0, y0, x1, z1, y1, ox, oz, drop }]
+const cliffFeet = [];
+const waterCornerHex = new Map();
+{
+  for (const h of allHexes.values()) {
+    if (!isWaterHex(h)) continue;
+    const c = hexToWorld(h.q, h.r);
+    for (let i = 0; i < 6; i++) { const cc = hexCorner(c.x, c.z, i); const k = getCornerKey(cc.x, cc.z); if (!waterCornerHex.has(k)) waterCornerHex.set(k, c); }
+  }
+  const adj = new Map(), pt = new Map();
+  streamEdges.forEach((e, i) => {
+    const ka = getCornerKey(e.a.x, e.a.z), kb = getCornerKey(e.b.x, e.b.z);
+    pt.set(ka, e.a); pt.set(kb, e.b);
+    if (!adj.has(ka)) adj.set(ka, []);
+    if (!adj.has(kb)) adj.set(kb, []);
+    adj.get(ka).push({ i, k: kb });
+    adj.get(kb).push({ i, k: ka });
+  });
+  const used = new Set();
+  const walk = (start, first) => {
+    const keys = [start];
+    for (let nx = first; nx; ) {
+      used.add(nx.i);
+      keys.push(nx.k);
+      const nb = adj.get(nx.k);
+      nx = nb.length === 2 ? nb.find((o) => !used.has(o.i)) : null;
+    }
+    return keys;
+  };
+  for (const [k, nb] of adj) if (nb.length !== 2) for (const o of nb) if (!used.has(o.i)) streamChains.push(walk(k, o));
+  for (const [k, nb] of adj) for (const o of nb) if (!used.has(o.i)) streamChains.push(walk(k, o));
+  for (let c = 0; c < streamChains.length; c++) streamChains[c] = streamChains[c].map((k) => ({ k, x: pt.get(k).x, z: pt.get(k).z }));
+  for (const [k, nb] of adj) if (nb.length >= 3) streamJunctions.push(pt.get(k));
 }
 
 // --- Road network mask: smooth dirt paths through road hexes instead of hex-shaped tiles ---
@@ -357,6 +442,8 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
     shader.uniforms.uOverlay = G.uOverlay;
     shader.uniforms.uOverlayBounds = G.uOverlayBounds;
     shader.uniforms.uRoadBounds = { value: roadBounds };
+    shader.uniforms.uRelief = { value: reliefTex };
+    shader.uniforms.uReliefStrength = reliefStrength;
     const defs = (grid ? '#define GRID\n' : '') + (snow ? '#define SNOW\n' : '');
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
       attribute vec3 terrainBlendIds;
@@ -375,6 +462,9 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
       uniform vec4 uRoadBounds;
       uniform sampler2D uOverlay;
       uniform vec4 uOverlayBounds;
+      uniform highp sampler2DArray uRelief;
+      uniform float uReliefStrength;
+      vec2 gRelief = vec2( 0.0 );
       varying vec3 vBlendIds;
       varying vec3 vBlendWeights;
       varying vec3 vWN;
@@ -404,6 +494,13 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
         vec3 nearC = mix( a, b, gBn );
         return mix( nearC, tSample( idx, uvB ), clamp( m * 0.5 + gFar, 0.0, 0.85 ) );
       }
+      // relief matching tLayer's near copies (the far copy is left flat)
+      vec2 rLayer( int idx, vec2 uvA ) {
+        float l = float( idx );
+        vec2 a = textureGrad( uRelief, vec3( uvA + gOffA, l ), gDx, gDy ).rg;
+        vec2 b = textureGrad( uRelief, vec3( uvA + gOffB, l ), gDx, gDy ).rg;
+        return mix( a, b, gBn ) * 2.0 - 1.0;
+      }
       vec3 rockTriplanar( vec3 p, vec3 n ) {
         vec3 bf = pow( abs( n ), vec3( 4.0 ) );
         bf /= ( bf.x + bf.y + bf.z );
@@ -432,6 +529,12 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
         vec3 tex = tLayer( id0, uvA, uvB, m ) * vBlendWeights.x;
         if ( vBlendWeights.y > 0.001 ) tex += tLayer( id1, uvA, uvB, m ) * vBlendWeights.y;
         if ( vBlendWeights.z > 0.001 ) tex += tLayer( id2, uvA, uvB, m ) * vBlendWeights.z;
+        float reliefK = uReliefStrength * ( 1.0 - smoothstep( 25.0, 80.0, distance( cameraPosition, vPWorld ) ) );
+        if ( reliefK > 0.001 ) {
+          gRelief = rLayer( id0, uvA ) * vBlendWeights.x;
+          if ( vBlendWeights.y > 0.001 ) gRelief += rLayer( id1, uvA ) * vBlendWeights.y;
+          if ( vBlendWeights.z > 0.001 ) gRelief += rLayer( id2, uvA ) * vBlendWeights.z;
+        }
         float macro = texture2D( uNoise, vPWorld.xz * 0.011 ).g;
         float micro = texture2D( uNoise, vPWorld.xz * 0.083 ).b;
         vec3 albedo = diffuseColor.rgb * tex * 2.0;
@@ -444,6 +547,7 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
             vec3 dirt = tLayer( 2, uvA, uvB, m ) * vec3( 0.4, 0.335, 0.255 ) * 2.0 * ( 0.85 + 0.3 * macro );
             dirt *= 1.0 - 0.18 * smoothstep( 0.55, 0.7, road ) * ( 1.0 - smoothstep( 0.8, 0.95, road ) );
             albedo = mix( albedo, dirt, rm );
+            if ( reliefK > 0.001 ) gRelief = mix( gRelief, rLayer( 2, uvA ), rm );
           }
         }
         // facet normal: smoothed vertex normals hide steep wedges (a hex top dropping to a cliff end), the facet does not
@@ -468,8 +572,13 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
         }
         // cliff faces (their own mesh, third blend weight < 0): warm grey-brown rock with strata, vertical cracks,
         // moss on ledges; vertex colours carry the mossy lip, the wet foot and the recesses
-        float cliffK = step( vBlendWeights.z, -0.5 );
-        if ( cliffK > 0.5 ) {
+        float cliffMeshK = step( vBlendWeights.z, -0.5 );
+        float cliffK = cliffMeshK;
+        #ifdef GRID
+          // organic ground: its steep rock slopes (the cliffs) get the same rock face look as the built faces
+          cliffK = max( cliffK, smoothstep( 0.42, 0.6, 1.0 - upN ) );
+        #endif
+        if ( cliffK > 0.001 ) {
           vec3 rt = rockTriplanar( vPWorld, wN );
           float lum = dot( rt, vec3( 0.3, 0.55, 0.15 ) );
           vec3 rock = mix( vec3( lum ), rt, 0.4 ) * vec3( 1.2, 1.02, 0.8 ) * 1.95;
@@ -477,10 +586,12 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
           float crack = texture2D( uNoise, vec2( along * 0.37, vPWorld.y * 0.035 ) ).g;
           rock *= 1.0 - 0.38 * smoothstep( 0.68, 0.82, crack ) * ( 1.0 - smoothstep( 0.82, 0.9, crack ) );
           rock *= 0.9 + 0.2 * macro;
-          vec3 cliffC = rock * diffuseColor.rgb;
+          // ground rock slopes: warm grey-brown, darker toward the foot (damp, shaded) like the built faces
+          float footDark = 1.0 - 0.25 * smoothstep( 0.35, 0.9, 1.0 - fract( vPWorld.y * 0.8 + strata * 0.3 ) ) * ( 1.0 - cliffMeshK );
+          vec3 cliffC = rock * mix( vec3( 0.43, 0.38, 0.31 ) * footDark, diffuseColor.rgb, cliffMeshK );
           float ledgeUp = smoothstep( 0.35, 0.75, wN.y );
           cliffC = mix( cliffC, vec3( 0.2, 0.26, 0.12 ) * ( 0.8 + 0.4 * micro ), ledgeUp * 0.75 );
-          albedo = cliffC;
+          albedo = mix( albedo, cliffC, cliffK );
         }
         #ifdef SNOW
           float sn = texture2D( uNoise, vPWorld.xz * 0.027 ).r;
@@ -493,7 +604,7 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
             // board mountains: alpine meadow, then scree and rock on the slopes
             float hY = vPWorld.y;
             float nA = texture2D( uNoise, vPWorld.xz * 0.05 ).r;
-            float alp = smoothstep( 5.0, 8.5, hY + ( nA - 0.5 ) * 1.8 );
+            float alp = smoothstep( 5.0 * ${HEX_HEIGHT_STEP.toFixed(2)}, 8.5 * ${HEX_HEIGHT_STEP.toFixed(2)}, hY + ( nA - 0.5 ) * 1.8 * ${HEX_HEIGHT_STEP.toFixed(2)} );
             alpG = alp;
             if ( alp > 0.001 && cliffK < 0.5 ) {
               float slopeK = smoothstep( 0.1, 0.42, 1.0 - wN.y );
@@ -523,6 +634,15 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
           albedo = mix( albedo, ovc.rgb * 1.3, ovc.a );
         #endif
         diffuseColor.rgb = albedo;
+        gRelief *= reliefK * ( 1.0 - steep ) * ( 1.0 - cliffK );
+      }`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      if ( dot( gRelief, gRelief ) > 1e-6 ) {
+        vec3 wn = inverseTransformDirection( normal, viewMatrix );
+        vec3 tX = normalize( vec3( 1.0, 0.0, 0.0 ) - wn * wn.x );
+        vec3 tZ = normalize( vec3( 0.0, 0.0, 1.0 ) - wn * wn.z );
+        wn = normalize( wn + tX * gRelief.x + tZ * gRelief.y );
+        normal = normalize( ( viewMatrix * vec4( wn, 0.0 ) ).xyz );
       }`);
   }, `terrain:${grid}:${snow}`);
   return mat;
@@ -586,14 +706,6 @@ const cornerHeights = new Map();
         edgeTransitions[geoEdge] = isVerticalEdge(hex.q, hex.r, nq, nr) ? 0 : 0.85;
       }
     }
-    const wp = hexToWorld(hex.q, hex.r);
-    for (let c = 0; c < 6; c++) {
-      const cc = hexCorner(wp.x, wp.z, c);
-      if (!streamCornerKeys.has(getCornerKey(cc.x, cc.z))) continue;
-      needsRing = true;
-      edgeTransitions[(c + 5) % 6] = Math.max(edgeTransitions[(c + 5) % 6], 0.36);
-      edgeTransitions[c] = Math.max(edgeTransitions[c], 0.36);
-    }
     hexInfo.set(key, { needsRing, edgeTransitions });
   }
 
@@ -605,7 +717,6 @@ const cornerHeights = new Map();
   }
 
   // Step 3/4: shared corners + inner rings
-  const waterColor = new THREE.Color(VT_STYLE.water.color);
   for (const [key, hex] of allHexes) {
     const centerIdx = centerMap.get(key);
     const wp = hexToWorld(hex.q, hex.r);
@@ -635,7 +746,7 @@ const cornerHeights = new Map();
         if (!cliffCorner) return true;
         // a one-level step splits (a small rock face tapers out along it); ramps and same-level ground stay joined
         const dh = Math.abs(surfH(a) - surfH(b));
-        return dh < 0.5 || dh > 1.5 || getRuleSegType(a.q, a.r, b.q, b.r) === 'rampe';
+        return dh < 0.5 * HEX_HEIGHT_STEP || dh > 1.5 * HEX_HEIGHT_STEP || getRuleSegType(a.q, a.r, b.q, b.r) === 'rampe';
       };
       const group = [hex];
       for (let pass = 0; pass < 2; pass++) for (const m of members) if (!group.includes(m) && group.some((g) => linked(g, m))) group.push(m);
@@ -651,11 +762,10 @@ const cornerHeights = new Map();
       const span = Math.max(...hs) - Math.min(...hs);
       // a river bank corner (one water hex) is a gentle slope too; between two water hexes the bed stays continuous
       const nWater = group.filter(isWaterHex).length;
-      const gentle = span > 0.01 && nWater < 2 && (span < 1.05 || nWater === 1) && !cornerIsCliffAt(members, group) && !group.some((g) => rampartSet.has(`${g.q},${g.r}`) || gateHexSet.has(`${g.q},${g.r}`));
+      const gentle = span > 0.01 && nWater < 2 && (span < 1.05 * HEX_HEIGHT_STEP || nWater === 1) && !cornerIsCliffAt(members, group) && !group.some((g) => rampartSet.has(`${g.q},${g.r}`) || gateHexSet.has(`${g.q},${g.r}`));
       if (gentle) cornerY = (Math.max(...hs) + Math.min(...hs)) / 2;
       else for (const v of hs) if (hs.filter((w) => Math.abs(w - v) < 0.01).length >= 2) { cornerY = v; break; }
       const cornerIsCliff = members.length > group.length;
-      const isStream = streamCornerKeys.has(cornerKey);
       {
         // corners under a wall stay just below its walk (the paving is never coplanar with the ground); inside a
         // gate passage they stay at the passage floor
@@ -670,11 +780,7 @@ const cornerHeights = new Map();
       }
 
       let blended, bIds, bWts;
-      if (isStream) {
-        cornerY -= STREAM_DEPTH;
-        blended = waterColor.clone();
-        bIds = [3, 3, 3]; bWts = [1, 0, 0];
-      } else {
+      {
         blended = new THREE.Color(0, 0, 0);
         for (const c of blendColors) { blended.r += c.r; blended.g += c.g; blended.b += c.b; }
         blended.multiplyScalar(1 / blendColors.length);
@@ -682,7 +788,7 @@ const cornerHeights = new Map();
         const w = 1 / n;
         bIds = [cornerTerrains[0], cornerTerrains[1 % n], cornerTerrains[2 % n]];
         bWts = n === 1 ? [1, 0, 0] : n === 2 ? [0.5, 0.5, 0] : [w, w, w];
-        if (cornerIsCliff) blended.multiplyScalar(Math.max(...members.map(surfH)) - cornerY > 0.9 ? 0.74 : 0.96);
+        if (cornerIsCliff) blended.multiplyScalar(Math.max(...members.map(surfH)) - cornerY > 0.9 * HEX_HEIGHT_STEP ? 0.74 : 0.96);
       }
       const vi = addVertex(cc.x, cornerY, cc.z, blended, bIds, bWts);
       vertexMap.set(sig, vi);
@@ -716,6 +822,24 @@ const cornerHeights = new Map();
     }
   }
 
+  // Rigid places keep their exact shape in the organic ground below: buildings, walls, gates, stairs and map props
+  // (towers, tents, banners… are placed on the rule height). Bridges are not: their abutments sit on the ground they
+  // find (buildings.js), so the river keeps its organic banks.
+  const propHexSet = new Set((decor.props || []).map((p) => `${p.q},${p.r}`));
+  const rigidHex = (k) => {
+    const h = allHexes.get(k);
+    if (!h) return false;
+    return rampartSet.has(k) || gateHexSet.has(k) || stairHexSet.has(k) || propHexSet.has(k) || h.terrain === 'building';
+  };
+  const nearRigid = (x, z) => {
+    const h = worldToHex(x, z);
+    return [[0, 0], ...HEX_DIRS].some(([dq, dr]) => {
+      if (!rigidHex(`${h.q + dq},${h.r + dr}`)) return false;
+      const c = hexToWorld(h.q + dq, h.r + dr);
+      return Math.hypot(c.x - x, c.z - z) <= HEX_SIZE * 1.02;
+    });
+  };
+
   // Step 5: rock faces on cliff edges, between the two hexes' own corner vertices. They form their own mesh (kept out
   // of the ground heightfield, so units, picking and groundHeight never see the relief of the face): each face is a
   // grid bulged by noise toward the lower hex, with strata ledges, a mossy lip and a dark wet foot; the displacement
@@ -747,7 +871,6 @@ const cornerHeights = new Map();
         const lo = hiIsA ? nb : hex, hiH = hiIsA ? hex : nb;
         const pl = hexToWorld(lo.q, lo.r), ph = hexToWorld(hiH.q, hiH.r);
         const T0 = P(t0), T1 = P(t1), L0 = P(l0), L1 = P(l1);
-        faceCornerV.push(t0, t1, l0, l1);
         // horizontal unit vector toward the lower hex
         let ox = pl.x - ph.x, oz = pl.z - ph.z;
         const on = Math.hypot(ox, oz) || 1; ox /= on; oz /= on;
@@ -755,7 +878,13 @@ const cornerHeights = new Map();
         const front = ez * (pl.x - ph.x) - ex * (pl.z - ph.z) > 0;
         const maxDrop = Math.max(T0[1] - L0[1], T1[1] - L1[1]);
         // flat faces where something stands against them (stairs, walls, gates)
-        const flat = getRuleSegType(hex.q, hex.r, nb.q, nb.r) === 'escalier' || fortHex(hex) || fortHex(nb);
+        // also wherever an end is pinned by a rigid place: both copies of that corner keep their heights, only a face
+        // closes the step there
+        const flat = getRuleSegType(hex.q, hex.r, nb.q, nb.r) === 'escalier' || fortHex(hex) || fortHex(nb) || nearRigid(T0[0], T0[2]) || nearRigid(T1[0], T1[2]);
+        if (!flat && maxDrop > 0.5 * HEX_HEIGHT_STEP) cliffFeet.push({ x0: L0[0], z0: L0[2], x1: L1[0], z1: L1[2], ox, oz, drop: maxDrop });
+        // only those keep a built vertical face: elsewhere the organic ground below turns the step into a steep rock slope
+        if (!flat) continue;
+        faceCornerV.push(t0, t1, l0, l1);
         const cols = 7, rows = Math.max(3, Math.min(16, Math.ceil(maxDrop / 0.16)));
         const base = cliffPos.length / 3;
         for (let c = 0; c <= cols; c++) {
@@ -811,98 +940,76 @@ const cornerHeights = new Map();
     }
   }
 
-  // Rounder relief ("Total War" style): every ground triangle is split in four, then the heights of the free vertices are
-  // moved toward a blurred height, which rounds slope shoulders and feet. Pinned (never moved): hex centres (the rule
-  // height where units stand), cliff splits (two vertices at the same place), water, streams, buildings, bridges, walls,
-  // gates and stairs. The heightfield below is rasterised from this mesh, so units and picking follow the new shape.
+  // Organic ground (docs/superpowers/specs/2026-12-10-terrain-organique-design.md): the per-hex mesh above only gives the
+  // heights. They are rasterised finely and read back at slightly displaced positions (domain warp, at most 0.22 hex),
+  // so level boundaries follow irregular lines instead of hex edges; one-level steps are blurred into hillsides, cliffs
+  // (2+ levels) become steep, uneven rock slopes. Rigid places keep their exact shape: buildings, walls, gates, stairs,
+  // bridges, map props, and the built faces against stairs and walls. The displayed mesh is the per-hex one subdivided
+  // twice, then refined again where the ground is not flat; the heightfield below is rasterised from it, so units and
+  // picking follow the new shape.
   {
     const P = positions, n0 = P.length / 3;
-    const rigidHex = (k) => {
-      const h = allHexes.get(k);
-      if (!h) return false;
-      return rampartSet.has(k) || gateHexSet.has(k) || stairHexSet.has(k) || ['building', 'bridge', 'river'].includes(h.terrain) || isWaterHex(h);
-    };
     const pin = new Uint8Array(n0);
-    const centerSet = new Set(centerMap.values());
-    for (const vi of centerSet) pin[vi] = 1;
-    const byXZ = new Map();
-    for (let i = 0; i < n0; i++) {
-      const k = `${Math.round(P[i * 3] * 500)},${Math.round(P[i * 3 + 2] * 500)}`;
-      const o = byXZ.get(k);
-      if (o === undefined) byXZ.set(k, i);
-      else if (Math.abs(P[o * 3 + 1] - P[i * 3 + 1]) > 0.01) { pin[o] = 1; pin[i] = 1; }
-      else { pin[o] |= pin[i]; }
-    }
-    for (let i = 0; i < n0; i++) {
-      if (pin[i]) continue;
-      const x = P[i * 3], z = P[i * 3 + 2];
-      if (streamCornerKeys.has(getCornerKey(x, z))) { pin[i] = 1; continue; }
-      const h = worldToHex(x, z);
-      const near = [[0, 0], ...HEX_DIRS].some(([dq, dr]) => {
-        const k = `${h.q + dq},${h.r + dr}`;
-        if (!rigidHex(k)) return false;
-        const c = hexToWorld(h.q + dq, h.r + dr);
-        return Math.hypot(c.x - x, c.z - z) <= HEX_SIZE * 1.02;
-      });
-      if (near) pin[i] = 1;
-    }
-    // the rock faces (built above on these heights) keep their top and foot edges, else the ground cuts through them
+    for (let i = 0; i < n0; i++) if (nearRigid(P[i * 3], P[i * 3 + 2])) pin[i] = 1;
+    // the built faces (stairs, walls, gates) keep their top and foot edges, else the ground cuts through them
     for (const vi of faceCornerV) pin[vi] = 1;
-    // midpoint subdivision (all attributes averaged, as the original triangle interpolated them)
-    const mid = new Map();
-    const pinOut = Array.from(pin);
-    const midpoint = (a, b) => {
-      const key = a < b ? `${a}_${b}` : `${b}_${a}`;
-      let m = mid.get(key);
-      if (m !== undefined) return m;
-      m = positions.length / 3;
-      for (let c = 0; c < 3; c++) positions.push((P[a * 3 + c] + P[b * 3 + c]) / 2);
-      for (let c = 0; c < 3; c++) colors.push((colors[a * 3 + c] + colors[b * 3 + c]) / 2);
-      // same values the original triangle interpolated at this point, so the textures do not change
-      for (let c = 0; c < 3; c++) tBlendIds.push((tBlendIds[a * 3 + c] + tBlendIds[b * 3 + c]) / 2);
-      for (let c = 0; c < 3; c++) tBlendWeights.push((tBlendWeights[a * 3 + c] + tBlendWeights[b * 3 + c]) / 2);
-      pinOut.push(pin[a] && pin[b] ? 1 : 0);
-      mid.set(key, m);
-      return m;
-    };
-    const tri = indices.slice();
-    indices.length = 0;
-    for (let t = 0; t < tri.length; t += 3) {
-      const a = tri[t], b = tri[t + 1], c = tri[t + 2];
-      const ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a);
-      indices.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
-    }
-    // Heights blurred on a regular grid (so the rounding does not depend on the size of the triangles) and applied
-    // through a smooth mask: no change at hex centres (rule height), at pinned points (cliffs, rock faces, streams,
-    // water, buildings, walls, gates, stairs) and around them, full rounding in between
-    const N = positions.length / 3;
-    const y = new Float32Array(N);
-    for (let i = 0; i < N; i++) y[i] = positions[i * 3 + 1];
+
+    // --- grids: coarse (blur, rigid mask), attributes, fine (heights) share one origin ---
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < n0; i++) { x0 = Math.min(x0, P[i * 3]); x1 = Math.max(x1, P[i * 3]); z0 = Math.min(z0, P[i * 3 + 2]); z1 = Math.max(z1, P[i * 3 + 2]); }
-    const S = HEX_SIZE / 4, PAD = 4;
-    x0 -= PAD * S; z0 -= PAD * S;
-    const GW = Math.ceil((x1 - x0) / S) + PAD * 2 + 1, GH = Math.ceil((z1 - z0) / S) + PAD * 2 + 1;
-    const gH = new Float32Array(GW * GH), gC = new Float32Array(GW * GH), gM = new Float32Array(GW * GH).fill(1);
-    for (let t = 0; t < tri.length; t += 3) {
-      const A = tri[t], B = tri[t + 1], C = tri[t + 2];
-      const ax = P[A * 3], az = P[A * 3 + 2], bx = P[B * 3], bz = P[B * 3 + 2], cx = P[C * 3], cz = P[C * 3 + 2];
-      const den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
-      if (Math.abs(den) < 1e-9) continue;
-      const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / S)), i1 = Math.min(GW - 1, Math.ceil((Math.max(ax, bx, cx) - x0) / S));
-      const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / S)), j1 = Math.min(GH - 1, Math.ceil((Math.max(az, bz, cz) - z0) / S));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const px = x0 + i * S, pz = z0 + j * S;
-        const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / den;
-        const l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / den;
-        const l3 = 1 - l1 - l2;
-        if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
-        const g = j * GW + i;
-        if (gC[g]) continue;
-        gH[g] = l1 * P[A * 3 + 1] + l2 * P[B * 3 + 1] + l3 * P[C * 3 + 1];
-        gC[g] = 1;
+    x0 -= 1; z0 -= 1; x1 += 1; z1 += 1;
+    const S = HEX_SIZE / 4, SA = S / 2, SF = S / 4;
+    const GW = Math.ceil((x1 - x0) / S) + 1, GH = Math.ceil((z1 - z0) / S) + 1;
+    const GWA = (GW - 1) * 2 + 1, GHA = (GH - 1) * 2 + 1, GWF = (GW - 1) * 4 + 1, GHF = (GH - 1) * 4 + 1;
+    const tri = indices.slice();
+    // rasterise the per-hex mesh: callback per covered cell with the triangle and its barycentric weights
+    const raster = (step, gw, gh, covered, fn) => {
+      for (let t = 0; t < tri.length; t += 3) {
+        const A = tri[t], B = tri[t + 1], C = tri[t + 2];
+        const ax = P[A * 3], az = P[A * 3 + 2], bx = P[B * 3], bz = P[B * 3 + 2], cx = P[C * 3], cz = P[C * 3 + 2];
+        const den = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if (Math.abs(den) < 1e-9) continue;
+        const i0 = Math.max(0, Math.floor((Math.min(ax, bx, cx) - x0) / step)), i1 = Math.min(gw - 1, Math.ceil((Math.max(ax, bx, cx) - x0) / step));
+        const j0 = Math.max(0, Math.floor((Math.min(az, bz, cz) - z0) / step)), j1 = Math.min(gh - 1, Math.ceil((Math.max(az, bz, cz) - z0) / step));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const g = j * gw + i;
+          if (covered[g]) continue;
+          const px = x0 + i * step, pz = z0 + j * step;
+          const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / den;
+          const l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / den;
+          const l3 = 1 - l1 - l2;
+          if (l1 < -1e-4 || l2 < -1e-4 || l3 < -1e-4) continue;
+          covered[g] = 1;
+          fn(g, A, B, C, l1, l2, l3);
+        }
       }
-    }
+    };
+    const hB = new Float32Array(GWF * GHF), cB = new Uint8Array(GWF * GHF);
+    raster(SF, GWF, GHF, cB, (g, A, B, C, l1, l2, l3) => { hB[g] = l1 * P[A * 3 + 1] + l2 * P[B * 3 + 1] + l3 * P[C * 3 + 1]; });
+    const aCol = new Float32Array(GWA * GHA * 3), aW = new Float32Array(GWA * GHA * 3), aId = new Float32Array(GWA * GHA * 3), cA = new Uint8Array(GWA * GHA);
+    raster(SA, GWA, GHA, cA, (g, A, B, C, l1, l2, l3) => {
+      const V = l1 >= l2 && l1 >= l3 ? A : l2 >= l3 ? B : C;
+      for (let c = 0; c < 3; c++) {
+        aCol[g * 3 + c] = l1 * colors[A * 3 + c] + l2 * colors[B * 3 + c] + l3 * colors[C * 3 + c];
+        aW[g * 3 + c] = l1 * tBlendWeights[A * 3 + c] + l2 * tBlendWeights[B * 3 + c] + l3 * tBlendWeights[C * 3 + c];
+        aId[g * 3 + c] = tBlendIds[V * 3 + c];
+      }
+    });
+    // bilinear read of a grid, ignoring cells with no data (board edge); fallback when none of the four has data
+    const bilC = (arr, cov, step, gw, gh, x, z, fallback) => {
+      const fi = Math.min(gw - 1.001, Math.max(0, (x - x0) / step)), fj = Math.min(gh - 1.001, Math.max(0, (z - z0) / step));
+      const i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j, g = j * gw + i;
+      const w = [(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v], gs = [g, g + 1, g + gw, g + gw + 1];
+      let s = 0, sw = 0;
+      for (let k = 0; k < 4; k++) if (!cov || cov[gs[k]]) { s += arr[gs[k]] * w[k]; sw += w[k]; }
+      return sw > 1e-6 ? s / sw : fallback;
+    };
+    const bil = (arr, x, z) => bilC(arr, null, S, GW, GH, x, z, 0);
+    const ss = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+
+    // rigid mask on the coarse grid: 0 around pinned vertices, rigid hexes and outside the board, 1 elsewhere
+    const gM = new Float32Array(GW * GH).fill(1);
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) if (!cB[(j * 4) * GWF + i * 4]) gM[j * GW + i] = 0;
     const zeroDisc = (x, z, r) => {
       const ci = (x - x0) / S, cj = (z - z0) / S, rc = r / S;
       for (let j = Math.max(0, Math.floor(cj - rc)); j <= Math.min(GH - 1, Math.ceil(cj + rc)); j++) {
@@ -911,38 +1018,231 @@ const cornerHeights = new Map();
         }
       }
     };
-    for (let i = 0; i < n0; i++) if (pin[i] && !centerSet.has(i)) zeroDisc(P[i * 3], P[i * 3 + 2], HEX_SIZE * 0.3);
+    for (let i = 0; i < n0; i++) if (pin[i]) zeroDisc(P[i * 3], P[i * 3 + 2], HEX_SIZE * 0.3);
     for (const [k, h] of allHexes) if (rigidHex(k)) { const c = hexToWorld(h.q, h.r); zeroDisc(c.x, c.z, HEX_SIZE * 1.15); }
-    const blur = (src, wgt) => {
-      const R = 4, sig = 1.4, ker = [];
-      for (let k = -R; k <= R; k++) ker.push(Math.exp(-(k * k) / (2 * sig * sig)));
-      const tmpV = new Float32Array(GW * GH), tmpW = new Float32Array(GW * GH), outV = new Float32Array(GW * GH), outW = new Float32Array(GW * GH);
-      for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
-        let sv = 0, sw = 0;
-        for (let k = -R; k <= R; k++) { const ii = i + k; if (ii < 0 || ii >= GW) continue; const g = j * GW + ii, w = ker[k + R] * wgt[g]; sv += src[g] * w; sw += w; }
-        tmpV[j * GW + i] = sv; tmpW[j * GW + i] = sw;
-      }
-      for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
-        let sv = 0, sw = 0;
-        for (let k = -R; k <= R; k++) { const jj = j + k; if (jj < 0 || jj >= GH) continue; const g = jj * GW + i; sv += tmpV[g] * ker[k + R]; sw += tmpW[g] * ker[k + R]; }
-        outV[j * GW + i] = sw > 1e-6 ? sv / sw : 0; outW[j * GW + i] = sw;
-      }
-      return outV;
+    const oneC = new Float32Array(GW * GH).fill(1);
+    const bM = blurLevels(gM, oneC, GW, GH, 4, 1.4, Infinity);
+    const freeAt = (x, z) => ss(0.55, 0.95, bil(bM, x, z));
+
+    // warped reading of the base heights
+    const warp = makeWarp(1234, { amp: 0.22 * HEX_SIZE, wavelength: 1.25 * HEX_SIZE });
+    const warped = (x, z) => {
+      const f = freeAt(x, z);
+      if (f <= 0) return [x, z];
+      const [dx, dz] = warp(x, z);
+      return [x + dx * f, z + dz * f];
     };
-    const one = new Float32Array(GW * GH).fill(1);
-    const bH = blur(gH, gC), bM = blur(gM, one);
-    const bil = (arr, x, z) => {
-      const fi = Math.min(GW - 1.001, Math.max(0, (x - x0) / S)), fj = Math.min(GH - 1.001, Math.max(0, (z - z0) / S));
-      const i = Math.floor(fi), j = Math.floor(fj), u = fi - i, v = fj - j, g = j * GW + i;
-      return (arr[g] * (1 - u) + arr[g + 1] * u) * (1 - v) + (arr[g + GW] * (1 - u) + arr[g + GW + 1] * u) * v;
+    const baseAt = (x, z, fallback) => bilC(hB, cB, SF, GWF, GHF, x, z, fallback);
+    // fine field of warped base heights; a cliff (any height, a rule cliff can be a single level) is a jump between two
+    // neighbouring cells, where open slopes rise a few hundredths per cell
+    const hW = new Float32Array(GWF * GHF), cF = new Uint8Array(GWF * GHF);
+    for (let j = 0; j < GHF; j++) for (let i = 0; i < GWF; i++) {
+      const [qx, qz] = warped(x0 + i * SF, z0 + j * SF);
+      const v = baseAt(qx, qz, NaN);
+      if (Number.isFinite(v)) { hW[j * GWF + i] = v; cF[j * GWF + i] = 1; }
+    }
+    const JUMP = 0.18;
+    const jumpX = (fi, fj) => cF[fj * GWF + fi] && cF[fj * GWF + fi + 1] && Math.abs(hW[fj * GWF + fi + 1] - hW[fj * GWF + fi]) > JUMP;
+    const jumpZ = (fi, fj) => cF[fj * GWF + fi] && cF[(fj + 1) * GWF + fi] && Math.abs(hW[(fj + 1) * GWF + fi] - hW[fj * GWF + fi]) > JUMP;
+    // open ground: diffusion on the coarse grid (spread about 0.8 hex) that never flows across a cliff; its correction
+    // (smoothed - raw) is then added to the fine field
+    const hC = new Float32Array(GW * GH), wC = new Float32Array(GW * GH);
+    const barX = new Uint8Array(GW * GH), barZ = new Uint8Array(GW * GH);
+    for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
+      const g = j * GW + i, fg = (j * 4) * GWF + i * 4;
+      if (cF[fg]) { hC[g] = hW[fg]; wC[g] = 1; }
+      if (i < GW - 1) for (let k = 0; k < 4 && !barX[g]; k++) for (let o = -1; o <= 1; o++) { const fj = j * 4 + o; if (fj >= 0 && fj < GHF && jumpX(i * 4 + k, fj)) { barX[g] = 1; break; } }
+      if (j < GH - 1) for (let k = 0; k < 4 && !barZ[g]; k++) for (let o = -1; o <= 1; o++) { const fi = i * 4 + o; if (fi >= 0 && fi < GWF && jumpZ(fi, j * 4 + k)) { barZ[g] = 1; break; } }
+    }
+    const bH = diffuseWithBarriers(hC, wC, GW, GH, barX, barZ, 24, 0.25);
+    const dC = new Float32Array(GW * GH);
+    for (let g = 0; g < GW * GH; g++) dC[g] = wC[g] ? bH[g] - hC[g] : 0;
+    // fine field: warped heights + slope correction, then a narrow blur that turns the cliff jumps into steep slopes,
+    // and rock relief (bulges, ledges) on those slopes
+    const hF = new Float32Array(GWF * GHF);
+    for (let j = 0; j < GHF; j++) for (let i = 0; i < GWF; i++) {
+      const g = j * GWF + i;
+      if (!cF[g]) continue;
+      const x = x0 + i * SF, z = z0 + j * SF;
+      // no correction at hex centres (units stand at the rule level), and river beds are never raised (water stays deep)
+      const hc = worldToHex(x, z), cc = hexToWorld(hc.q, hc.r);
+      let corr = bil(dC, x, z) * slopeCorrectionWeight(Math.hypot(x - cc.x, z - cc.z) / HEX_SIZE);
+      if (hW[g] < WATER_LEVEL - 0.05) corr = Math.min(corr, 0);
+      hF[g] = hW[g] + corr;
+    }
+    const wF = new Float32Array(GWF * GHF);
+    for (let g = 0; g < wF.length; g++) wF[g] = cF[g];
+    const hS = blurLevels(hF, wF, GWF, GHF, 4, 2.0, Infinity);
+    const nRock = makeNoise2D(9191);
+    const finalF = new Float32Array(GWF * GHF);
+    for (let j = 0; j < GHF; j++) for (let i = 0; i < GWF; i++) {
+      const g = j * GWF + i;
+      if (!cF[g]) continue;
+      const x = x0 + i * SF, z = z0 + j * SF;
+      const f = freeAt(x, z);
+      let h = hF[g] + (hS[g] - hF[g]) * f;
+      if (f > 0 && i > 0 && j > 0 && i < GWF - 1 && j < GHF - 1) {
+        const gx = (hS[g + 1] - hS[g - 1]) / (2 * SF), gz = (hS[g + GWF] - hS[g - GWF]) / (2 * SF);
+        const rock = ss(1.4, 3.0, Math.hypot(gx, gz)) * f;
+        if (rock > 0) {
+          const ledge = nRock(h * 3.5, (x * 0.83 + z * 0.57) * 0.4);
+          h += rock * (0.05 * nRock(x * 3.1, z * 3.1) + 0.025 * nRock(x * 7.3 + 5, z * 7.3 - 3) + 0.03 * Math.max(0, ledge));
+        }
+      }
+      finalF[g] = h;
+    }
+    const finalAt = (x, z, fallback) => bilC(finalF, cF, SF, GWF, GHF, x, z, fallback);
+
+    // --- displayed mesh: two subdivisions, then refinement where the new ground is not flat ---
+    let mid = new Map();
+    let pinCur = pin;
+    const pinOut = Array.from(pin);
+    const midpoint = (a, b) => {
+      const key = a < b ? `${a}_${b}` : `${b}_${a}`;
+      let m = mid.get(key);
+      if (m !== undefined) return m;
+      m = positions.length / 3;
+      for (let c = 0; c < 3; c++) positions.push((P[a * 3 + c] + P[b * 3 + c]) / 2);
+      for (let c = 0; c < 3; c++) colors.push((colors[a * 3 + c] + colors[b * 3 + c]) / 2);
+      for (let c = 0; c < 3; c++) tBlendIds.push((tBlendIds[a * 3 + c] + tBlendIds[b * 3 + c]) / 2);
+      for (let c = 0; c < 3; c++) tBlendWeights.push((tBlendWeights[a * 3 + c] + tBlendWeights[b * 3 + c]) / 2);
+      pinOut.push(pinCur[a] && pinCur[b] ? 1 : 0);
+      mid.set(key, m);
+      return m;
     };
-    const ss = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+    for (let pass = 0; pass < 2; pass++) {
+      const src = indices.slice();
+      indices.length = 0;
+      mid = new Map();
+      pinCur = pinOut.slice();
+      for (let t = 0; t < src.length; t += 3) {
+        const a = src[t], b = src[t + 1], c = src[t + 2];
+        const ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a);
+        indices.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+      }
+    }
+    {
+      const hAt = new Map();
+      const fh = (v) => { let h = hAt.get(v); if (h === undefined) { h = finalAt(P[v * 3], P[v * 3 + 2], P[v * 3 + 1]); hAt.set(v, h); } return h; };
+      // free copies of a former cliff vertex become one vertex (they get the same height anyway): both sides of the old
+      // step then share their edges, and a refined edge is split on both sides (no T-junction crack)
+      const rep = new Map();
+      for (let i = 0; i < indices.length; i++) {
+        const v = indices[i];
+        if (pinOut[v]) continue;
+        const k = `${Math.round(P[v * 3] * 500)},${Math.round(P[v * 3 + 2] * 500)}`;
+        const r = rep.get(k);
+        if (r === undefined) rep.set(k, v); else indices[i] = r;
+      }
+      const src = indices.slice();
+      mid = new Map();
+      pinCur = pinOut.slice();
+      const refined = refineWhere(src, (a, b, c) => {
+        if (pinCur[a] && pinCur[b] && pinCur[c]) return false;
+        const ha = fh(a), hb = fh(b), hc = fh(c);
+        return Math.max(ha, hb, hc) - Math.min(ha, hb, hc) > 0.06;
+      }, midpoint);
+      indices.length = 0;
+      for (const v of refined) indices.push(v);
+    }
+
+    // heights and ground attributes of every free vertex from the organic field (blended out near rigid places)
+    const N = positions.length / 3;
+    const y = new Float32Array(N);
+    for (let i = 0; i < N; i++) y[i] = positions[i * 3 + 1];
     for (let i = 0; i < N; i++) {
       if (pinOut[i]) continue;
       const x = positions[i * 3], z = positions[i * 3 + 2];
-      const h = worldToHex(x, z), c = hexToWorld(h.q, h.r);
-      const w = ss(0.22, 0.6, Math.hypot(x - c.x, z - c.z) / HEX_SIZE) * ss(0.55, 0.95, bil(bM, x, z));
-      if (w > 0) y[i] += w * (bil(bH, x, z) - y[i]);
+      const w = freeAt(x, z);
+      // both copies of a former cliff vertex read the same base value, so the step closes into one slope
+      const base = baseAt(x, z, y[i]);
+      y[i] = base + w * (finalAt(x, z, base) - base);
+      if (w <= 0) continue;
+      const [qx, qz] = warped(x, z);
+      const ai = Math.round((qx - x0) / SA), aj = Math.round((qz - z0) / SA);
+      if (ai < 0 || aj < 0 || ai >= GWA || aj >= GHA || !cA[aj * GWA + ai]) continue;
+      const g = aj * GWA + ai;
+      for (let c = 0; c < 3; c++) {
+        colors[i * 3 + c] = aCol[g * 3 + c];
+        tBlendIds[i * 3 + c] = aId[g * 3 + c];
+        tBlendWeights[i * 3 + c] = aW[g * 3 + c];
+      }
+    }
+    // Stream beds: each chain becomes a smooth curve through its edge midpoints; the bed follows the rounded ground
+    // (never climbing downstream) and the ground is carved into a channel around the curve
+    {
+      const SP = 0.08;
+      const nMe = makeNoise2D(5151), nWd = makeNoise2D(6161);
+      let seed = 0;
+      for (const chain of streamChains) {
+        seed += 17.3;
+        const ctrl = [chain[0]];
+        for (let i = 1; i < chain.length; i++) ctrl.push({ x: (chain[i - 1].x + chain[i].x) / 2, z: (chain[i - 1].z + chain[i].z) / 2 });
+        ctrl.push(chain[chain.length - 1]);
+        const wA = waterCornerHex.get(chain[0].k), wB = waterCornerHex.get(chain[chain.length - 1].k);
+        const bankAt = (p) => bilC(bH, wC, S, GW, GH, p.x, p.z, 0);
+        let toWater = !!(wA || wB);
+        // downstream end: the one at a river, else the lower one
+        if ((wA && !wB) || (!wA && !wB && bankAt(ctrl[0]) < bankAt(ctrl[ctrl.length - 1]))) ctrl.reverse();
+        const mouth = wA && !wB ? wA : wB;
+        if (mouth) {
+          const e = ctrl[ctrl.length - 1];
+          const dx = mouth.x - e.x, dz = mouth.z - e.z, l = Math.hypot(dx, dz) || 1;
+          ctrl.push({ x: e.x + dx / l * 0.55, z: e.z + dz / l * 0.55, mouth: true });
+        }
+        // irregular meanders: each midpoint pushed sideways a little
+        for (let i = 1; i < ctrl.length - 1; i++) {
+          if (ctrl[i].mouth) continue;
+          const a = ctrl[i - 1], b = ctrl[i + 1];
+          const px = -(b.z - a.z), pz = b.x - a.x, l = Math.hypot(px, pz) || 1;
+          const o = 0.16 * nMe(ctrl[i].x * 0.9, ctrl[i].z * 0.9);
+          ctrl[i] = { ...ctrl[i], x: ctrl[i].x + px / l * o, z: ctrl[i].z + pz / l * o };
+        }
+        const curve = new THREE.CatmullRomCurve3(ctrl.map((p) => new THREE.Vector3(p.x, 0, p.z)), false, 'centripetal');
+        const len = curve.getLength();
+        const n = Math.max(2, Math.ceil(len / SP));
+        // width varies along the course (pools and narrows)
+        const pts = curve.getSpacedPoints(n).map((v, i) => ({ x: v.x, z: v.z, s: len * i / n, w: 0.72 + 0.28 * nWd(len * i / n * 0.45, seed) + 0.12 * nWd(len * i / n * 1.7, seed + 5) }));
+        for (const p of pts) p.bed = bankAt(p) - STREAM_DEPTH;
+        // smooth the bed along the course, then never let it rise downstream
+        for (let pass = 0; pass < 3; pass++) for (let i = 1; i < pts.length - 1; i++) pts[i].bed = (pts[i - 1].bed + pts[i].bed * 2 + pts[i + 1].bed) / 4;
+        for (let i = 1; i < pts.length; i++) pts[i].bed = Math.min(pts[i].bed, pts[i - 1].bed);
+        if (mouth) {
+          const endBed = RIVERBED_HEIGHT;
+          const k0 = Math.max(0, pts.length - Math.ceil(0.9 / SP));
+          for (let i = k0; i < pts.length; i++) {
+            const t = (i - k0) / Math.max(1, pts.length - 1 - k0);
+            pts[i].bed = Math.min(pts[i].bed, pts[k0].bed + (endBed - pts[k0].bed) * t * t * (3 - 2 * t));
+          }
+        }
+        streamCourses.push({ pts, len, toWater });
+      }
+      const CELL = 0.5, hash = new Map();
+      const hk = (i, j) => i * 100003 + j;
+      for (const c of streamCourses) for (const p of c.pts) {
+        const k = hk(Math.floor(p.x / CELL), Math.floor(p.z / CELL));
+        if (!hash.has(k)) hash.set(k, []);
+        hash.get(k).push(p);
+      }
+      const R0 = 0.17, R1 = 0.68;
+      for (let i = 0; i < N; i++) {
+        if (pinOut[i]) continue;
+        const x = positions[i * 3], z = positions[i * 3 + 2];
+        const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+        let best = Infinity, bed = 0;
+        for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+          const list = hash.get(hk(ci + di, cj + dj));
+          if (!list) continue;
+          for (const p of list) { const d = Math.hypot(p.x - x, p.z - z) / p.w; if (d < best) { best = d; bed = p.bed; } }
+        }
+        if (best >= R1) continue;
+        const t = ss(R0, R1, best);
+        y[i] = Math.min(y[i], bed + (y[i] - bed) * t);
+        // gravel bed (grey-brown, seen through the water), wet darker mud on the banks
+        const bedK = 1 - ss(0.12, 0.3, best), wet = 1 - ss(0.2, 0.5, best);
+        const GRAVEL = [0.4, 0.37, 0.31];
+        for (let c = 0; c < 3; c++) colors[i * 3 + c] = (colors[i * 3 + c] * (1 - 0.3 * wet)) * (1 - bedK * 0.85) + GRAVEL[c] * bedK * 0.85;
+      }
     }
     for (let i = 0; i < N; i++) positions[i * 3 + 1] = y[i];
   }
@@ -954,6 +1254,23 @@ const cornerHeights = new Map();
   boardGeo.setAttribute('terrainBlendWeights', new THREE.Float32BufferAttribute(tBlendWeights, 3));
   boardGeo.setIndex(indices);
   boardGeo.computeVertexNormals();
+  {
+    // former cliff vertices (two copies at the same place, now at the same height): one shared normal, no lighting seam
+    const pa = boardGeo.attributes.position.array, na = boardGeo.attributes.normal.array;
+    const groups = new Map();
+    for (let i = 0; i < pa.length / 3; i++) {
+      const k = `${Math.round(pa[i * 3] * 500)},${Math.round(pa[i * 3 + 1] * 500)},${Math.round(pa[i * 3 + 2] * 500)}`;
+      const g = groups.get(k);
+      if (g) g.push(i); else groups.set(k, [i]);
+    }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue;
+      let x = 0, y = 0, z = 0;
+      for (const i of g) { x += na[i * 3]; y += na[i * 3 + 1]; z += na[i * 3 + 2]; }
+      const l = Math.hypot(x, y, z) || 1;
+      for (const i of g) { na[i * 3] = x / l; na[i * 3 + 1] = y / l; na[i * 3 + 2] = z / l; }
+    }
+  }
   {
     // a cliff face closing to a point at one end has a vertex in no real triangle: give it an upward normal (a zero normal
     // turns into NaN in the lighting, which the bloom then spreads over the screen)
@@ -1458,38 +1775,47 @@ waterMats.push(waterMat);
 
 // Stream ribbons along hex edges
 {
-  const pos = [], edge = [], idx = [];
-  const W = 0.3, RISE = 0.22;
-  const joints = new Map();
-  for (const se of streamEdges) {
-    const ka = getCornerKey(se.a.x, se.a.z), kb = getCornerKey(se.b.x, se.b.z);
-    const ya = cornerHeights.get(ka), yb = cornerHeights.get(kb);
-    if (ya === undefined || yb === undefined) continue;
-    const dx = se.b.x - se.a.x, dz = se.b.z - se.a.z;
-    const L = Math.hypot(dx, dz);
-    const px = -dz / L * W, pz = dx / L * W;
+  // one strip per course along its curve: flow coordinate (arc length, downstream) for the current, narrower at the
+  // spring, fading out where it runs into a river
+  const pos = [], edge = [], flow = [], fade = [], idx = [];
+  const W = 0.27, RISE = 0.19;
+  for (const c of streamCourses) {
+    const P = c.pts;
     const base = pos.length / 3;
-    pos.push(se.a.x + px, ya + RISE, se.a.z + pz, se.a.x - px, ya + RISE, se.a.z - pz);
-    pos.push(se.b.x + px, yb + RISE, se.b.z + pz, se.b.x - px, yb + RISE, se.b.z - pz);
-    edge.push(1, -1, 1, -1);
-    idx.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
-    joints.set(ka, { x: se.a.x, z: se.a.z, y: ya + RISE });
-    joints.set(kb, { x: se.b.x, z: se.b.z, y: yb + RISE });
-  }
-  for (const j of joints.values()) {
-    const base = pos.length / 3;
-    pos.push(j.x, j.y - 0.002, j.z); edge.push(0);
-    for (let i = 0; i < 8; i++) {
-      const a = i / 8 * Math.PI * 2;
-      pos.push(j.x + Math.cos(a) * W, j.y - 0.002, j.z + Math.sin(a) * W);
-      edge.push(1);
+    for (let i = 0; i < P.length; i++) {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
+      let tx = b.x - a.x, tz = b.z - a.z;
+      const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      const w = W * P[i].w * (c.toWater ? 1 : 0.45 + 0.55 * Math.min(1, P[i].s / 0.8)) * (0.9 + 0.2 * Math.min(1, P[i].s / Math.max(1, c.len)));
+      const yy = Math.max(P[i].bed + RISE, c.toWater && P[i].s > c.len - 0.6 ? WATER_LEVEL : -Infinity);
+      pos.push(P[i].x - tz * w, yy, P[i].z + tx * w, P[i].x + tz * w, yy, P[i].z - tx * w);
+      edge.push(1, -1);
+      flow.push(P[i].s, P[i].s);
+      const f = c.toWater ? 1 - Math.min(1, Math.max(0, (P[i].s - (c.len - 0.45)) / 0.4)) : Math.min(1, P[i].s / 0.25);
+      fade.push(f, f);
+      if (i > 0) { const k = base + (i - 1) * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
     }
-    for (let i = 0; i < 8; i++) idx.push(base, base + 1 + ((i + 1) % 8), base + 1 + i);
+  }
+  // round pools where several courses meet
+  for (const j of streamJunctions) {
+    let yj = Infinity;
+    for (const c of streamCourses) for (const p of c.pts) if (Math.hypot(p.x - j.x, p.z - j.z) < 0.05) yj = Math.min(yj, p.bed + RISE);
+    if (!Number.isFinite(yj)) continue;
+    const base = pos.length / 3;
+    pos.push(j.x, yj - 0.002, j.z); edge.push(0); flow.push(0); fade.push(1);
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * Math.PI * 2;
+      pos.push(j.x + Math.cos(a) * W * 1.1, yj - 0.002, j.z + Math.sin(a) * W * 1.1);
+      edge.push(1); flow.push(0); fade.push(1);
+    }
+    for (let i = 0; i < 12; i++) idx.push(base, base + 1 + ((i + 1) % 12), base + 1 + i);
   }
   if (pos.length) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('edge', new THREE.Float32BufferAttribute(edge, 1));
+    g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 1));
+    g.setAttribute('aFade', new THREE.Float32BufferAttribute(fade, 1));
     g.setIndex(idx);
     const ribbonMat = createWaterMaterial({ ...waterArgs, ribbon: true });
     const ribbons = new THREE.Mesh(g, ribbonMat);
@@ -1586,7 +1912,7 @@ for (const [key, hex] of allHexes) {
     for (let i = 0; i < n; i++) {
       const [x, z] = randomInHex(wp.x, wp.z, rng, 1.0);
       const y = groundHeight(x, z);
-      if (y < WATER_LEVEL + 0.12 || y < hex.height - 0.1 || roadAt(x, z) > 0.12) continue;
+      if (y < WATER_LEVEL + 0.12 || y < hex.height * HEX_HEIGHT_STEP - 0.6 * HEX_HEIGHT_STEP || roadAt(x, z) > 0.12) continue;
       const s = 0.75 + rng() * 0.55, sy = 0.75 + rng() * 0.5, ry = rng() * 6.28;
       const color = vt === 'plain' ? mul(rng, 1.0, 1.0, 0.9, 0.25) : mul(rng, 1.2, 1.05, 0.72, 0.2);
       const k = grng() < 0.25 ? 3 + Math.floor(grng() * 3) : grng() < 0.4 ? 1 : 0;
@@ -1594,7 +1920,7 @@ for (const [key, hex] of allHexes) {
         const a = grng() * 6.28, d = j ? 0.03 + grng() * grng() * 0.16 : 0;
         const gx = x + Math.cos(a) * d, gz = z + Math.sin(a) * d;
         const gy = j ? groundHeight(gx, gz) : y;
-        if (j && (gy < WATER_LEVEL + 0.12 || gy < hex.height - 0.1 || roadAt(gx, gz) > 0.12)) continue;
+        if (j && (gy < WATER_LEVEL + 0.12 || gy < hex.height * HEX_HEIGHT_STEP - 0.6 * HEX_HEIGHT_STEP || roadAt(gx, gz) > 0.12)) continue;
         grass.push({ x: gx, y: gy - 0.008, z: gz, s: s * (0.85 + grng() * 0.3), sy, ry: ry + j * 1.7, color });
       }
     }
@@ -1603,13 +1929,13 @@ for (const [key, hex] of allHexes) {
     for (let i = 0; i < nf; i++) {
       const [x, z] = randomInHex(wp.x, wp.z, rng, 0.95);
       const y = groundHeight(x, z);
-      if (y < hex.height - 0.08 || roadAt(x, z) > 0.1) continue;
+      if (y < hex.height * HEX_HEIGHT_STEP - 0.6 * HEX_HEIGHT_STEP || roadAt(x, z) > 0.1) continue;
       const k = 0.85 + rng() * 0.3;
       flowers.push({ x, y: y - 0.005, z, s: 0.8 + rng() * 0.6, ry: rng() * 6.28, color: new THREE.Color(fc[0] * k, fc[1] * k, fc[2] * k) });
     }
     if (rng() < 0.06) {
       const [x, z] = randomInHex(wp.x, wp.z, rng, 0.6);
-      if (groundHeight(x, z) < hex.height - 0.05 || roadAt(x, z) > 0.05) continue;
+      if (groundHeight(x, z) < hex.height * HEX_HEIGHT_STEP - 0.6 * HEX_HEIGHT_STEP || roadAt(x, z) > 0.05) continue;
       bushes.push({ x, y: groundHeight(x, z) - 0.02, z, s: 0.6 + rng() * 0.6, ry: rng() * 6.28, color: mul(rng, 1.0, 1.0, 0.85, 0.3) });
     }
   } else if (vt === 'field') {
@@ -1780,6 +2106,73 @@ vegGroup.add(farTrees);
 vegGroup.add(vegChunks(bushes, lodLevels(VEG.makeBushGeometry(), VEG.makeBushGeometry(1), bushMat)));
 vegGroup.add(VEG.instanced(VEG.makeRockGeometry(3), rockMat, rocks, { castShadow: true }));
 vegGroup.add(VEG.instanced(VEG.makeRockGeometry(8, 'slab'), rockMat, slabs, { castShadow: true }));
+// pebbles and stones along the streams: gravel in the bed (seen through the water), a few larger stones on the banks
+{
+  const prng = makeRng(4242);
+  const pebbles = [];
+  for (const c of streamCourses) {
+    const P = c.pts;
+    for (let i = 0; i < P.length; i++) {
+      if (c.toWater && P[i].s > c.len - 0.5) break;
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)];
+      let tx = b.x - a.x, tz = b.z - a.z;
+      const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      for (let n = 0; n < 6; n++) {
+        // gravel in the bed, stones on the banks, now and then a boulder in the water or on the bank
+        const r = prng();
+        const kind = r < 0.62 ? 'bed' : r < 0.94 ? 'bank' : 'boulder';
+        const off = (prng() < 0.5 ? -1 : 1) * (kind === 'bed' ? prng() * 0.26 : kind === 'bank' ? 0.22 + prng() * 0.26 : 0.05 + prng() * 0.35) * P[i].w;
+        const x = P[i].x - tz * off + (prng() - 0.5) * 0.06, z = P[i].z + tx * off + (prng() - 0.5) * 0.06;
+        const sc = kind === 'bed' ? 0.025 + prng() * prng() * 0.07 : kind === 'bank' ? 0.05 + prng() * prng() * 0.16 : 0.15 + prng() * 0.2;
+        const g = 0.75 + prng() * 0.3;
+        pebbles.push({ x, y: groundHeight(x, z) - sc * 0.15, z, s: sc, sy: 0.45 + prng() * 0.3, sx: 0.8 + prng() * 0.5, ry: prng() * 6.28,
+          color: new THREE.Color(0.9 * g, 0.86 * g, 0.8 * g) });
+      }
+    }
+  }
+  if (pebbles.length) vegGroup.add(VEG.instanced(VEG.makeRockGeometry(11), rockMat, pebbles, { castShadow: false }));
+}
+// scree: rocks fallen from the cliffs, piled at their foot (more and bigger under high faces), thinning out away from it
+{
+  const srng = makeRng(7373);
+  const scree = [];
+  // the organic ground moved the rock slope off the hex edge: its foot is found along the way down, where the ground
+  // stops dropping after the steepest stretch
+  const STEP = 0.05;
+  const footAt = (x, z, ox, oz) => {
+    let best = -0.35, bestDrop = 0;
+    for (let s = -0.35; s <= 0.6; s += STEP) {
+      const d = groundHeight(x + ox * s, z + oz * s) - groundHeight(x + ox * (s + STEP), z + oz * (s + STEP));
+      if (d > bestDrop) { bestDrop = d; best = s; }
+    }
+    let s = best;
+    while (s < 1.0 && groundHeight(x + ox * s, z + oz * s) - groundHeight(x + ox * (s + STEP), z + oz * (s + STEP)) > 0.02) s += STEP;
+    return s;
+  };
+  for (const f of cliffFeet) {
+    const len = Math.hypot(f.x1 - f.x0, f.z1 - f.z0);
+    const lv = f.drop / HEX_HEIGHT_STEP;
+    const n = Math.round(len * (12 + lv * 14));
+    for (let i = 0; i < n; i++) {
+      const t = 0.08 + srng() * 0.84;
+      const ex = f.x0 + (f.x1 - f.x0) * t, ez = f.z0 + (f.z1 - f.z0) * t;
+      const spread = 0.3 + 0.25 * lv;
+      const out = -0.03 + Math.pow(srng(), 1.6) * spread;
+      const fs = footAt(ex, ez, f.ox, f.oz);
+      const x = ex + f.ox * (fs + out), z = ez + f.oz * (fs + out);
+      const near = 1 - Math.min(1, Math.max(0, out) / spread);
+      const big = srng() < 0.12;
+      const sc = big ? (0.2 + srng() * 0.18) * (0.7 + 0.3 * lv / 2) : (0.05 + srng() * srng() * (0.18 + 0.1 * lv)) * (0.5 + 0.8 * near);
+      const g = 0.82 + srng() * 0.25;
+      scree.push({ x, y: groundHeight(x, z) - sc * 0.2, z, s: sc, sy: 0.55 + srng() * 0.4, sx: 0.8 + srng() * 0.5, ry: srng() * 6.28,
+        rx: (srng() - 0.5) * 0.7, rz: (srng() - 0.5) * 0.7, color: new THREE.Color(1.0 * g, 0.9 * g, 0.78 * g) });
+    }
+  }
+  // only the big blocks cast shadows (tens of thousands of pebbles would double in the shadow pass for no visible gain)
+  const bigScree = scree.filter((r) => r.s >= 0.15), smallScree = scree.filter((r) => r.s < 0.15);
+  if (bigScree.length) vegGroup.add(VEG.instanced(VEG.makeRockGeometry(3), rockMat, bigScree, { castShadow: true }));
+  if (smallScree.length) vegGroup.add(VEG.instanced(VEG.makeRockGeometry(3), rockMat, smallScree, { castShadow: false }));
+}
 for (const w of wheat) w.s *= 0.8;
 for (const f of flowers) f.s *= 0.6;
 // denser tufts close to the camera, thinner ones further out (blades get sub-pixel there: faded out by 40)
@@ -2069,6 +2462,7 @@ function applyQuality(l) {
 const qualityHooks = [];
 const resizeHooks = [];
 qualityHooks.push((l) => birdSys.setQuality(l));
+qualityHooks.push((l) => { reliefStrength.value = l.post ? 1 : 0; });
 const _px = new Uint8Array(4);
 function measureFrameCost() {
   const gl = renderer.getContext();

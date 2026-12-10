@@ -283,14 +283,45 @@ uniform int uCutN;`)
       }`);
     addCut(shader);
   }, 'tileroof');
+  // Thatch (small village houses): straw combed down the slope in overlapping courses, darker and greyer with weathering
+  const thatchMat = patchLit(new THREE.MeshStandardMaterial({ color: 0x9a8155, roughness: 1, flatShading: false }), {}, (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aDown;\nvarying vec2 vDown;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvDown = aDown;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vDown;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      vec2 _dn = normalize( vDown + vec2( 1e-5 ) );
+      vec2 _tn = vec2( -_dn.y, _dn.x );
+      float _ac = dot( vPWorld.xz, _tn );
+      float _al = dot( vPWorld.xz, _dn );
+      float _crs = _al * 7.0 + texture2D( uNoise, vec2( _ac * 0.6, 0.2 ) ).r * 0.6;
+      float _st = texture2D( uNoise, vec2( _ac * 9.0, _al * 0.7 ) ).r;
+      float _aaT = 1.0 - smoothstep( 0.15, 0.5, fwidth( _ac * 9.0 ) );
+      {
+        float lip = smoothstep( 0.55, 1.0, fract( _crs ) );
+        float weather = texture2D( uNoise, vPWorld.xz * 0.9 ).g;
+        vec3 straw = diffuseColor.rgb * ( 0.78 + 0.4 * mix( 0.5, _st, _aaT ) ) * ( 1.0 - 0.28 * lip );
+        straw = mix( straw, vec3( dot( straw, vec3( 0.33 ) ) ) * vec3( 0.86, 0.84, 0.8 ), 0.35 * smoothstep( 0.45, 0.8, weather ) );
+        diffuseColor.rgb = straw;
+      }`)
+      .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      {
+        vec3 _tv = normalize( ( viewMatrix * vec4( _tn.x, 0.0, _tn.y, 0.0 ) ).xyz );
+        vec3 _dv = normalize( ( viewMatrix * vec4( _dn.x, 0.0, _dn.y, 0.0 ) ).xyz );
+        normal = normalize( normal + _tv * ( _st - 0.5 ) * 0.9 * _aaT + _dv * smoothstep( 0.55, 1.0, fract( _crs ) ) * 0.5 );
+      }`);
+    addCut(shader);
+  }, 'thatch');
 
   const COL = {
     plaster: C(0xb8925c), stone: C(0x8d877e), timber: C(0x3e2b1f), band: C(0x5b3424), door: C(0x6a2b1d),
     lacquer: C(0x7a2c20), ridge: C(0x2f3032), fascia: C(0x27282a), soffit: C(0x4a3526), wood: C(0x6b4a2e),
-    woodDark: C(0x4f3624), bronze: C(0x5c5040),
+    woodDark: C(0x4f3624), bronze: C(0x5c5040), straw: C(0x7d6844), strawRidge: C(0x5e4e33),
   };
   const B = new Buf();
   const R = new RoofBuf();
+  const RT = new RoofBuf();
   const W = new Buf();
   const waterwheels = [];
   const smokeSources = [];
@@ -406,6 +437,10 @@ uniform int uCutN;`)
       const groundY = cluster[0].height * HEX_HEIGHT_STEP;
       const baseY = groundY + WALL_HEIGHT;
       const H = ROOF_HIGH;
+      // small village houses are thatched (straight slopes, no upturned corners, no bronze finials); compounds are tiled
+      const thatch = cluster.length <= 2;
+      const RB = thatch ? RT : R;
+      const ridgeCol = thatch ? COL.strawRidge : COL.ridge;
 
       const corners = new Map();
       for (const hex of cluster) {
@@ -449,9 +484,11 @@ uniform int uCutN;`)
         c.mx = c.nx / l; c.mz = c.nz / l;
         const md = OV / Math.cos(Math.PI / 6);
         c.o = { x: c.x + c.mx * md, z: c.z + c.mz * md, l: baseY - DROP_L };
-        if (c.count === 1) lifts.push({ x: c.o.x, z: c.o.z, U: 0.15, R: 0.7 });
+        if (c.count === 1 && !thatch) lifts.push({ x: c.o.x, z: c.o.z, U: 0.15, R: 0.7 });
       }
-      const hf = (x, z, l) => baseY + H * curveH((l - baseY) / H) + liftAt(lifts, x, z);
+      const hf = thatch
+        ? (x, z, l) => baseY + H * ((l - baseY) / H)
+        : (x, z, l) => baseY + H * curveH((l - baseY) / H) + liftAt(lifts, x, z);
 
       // Interior (seen when the roof opens for a garrison): plank floor, low furniture against the outer walls only,
       // below the cut height, so the soldiers standing in the room are never hidden. Visual only.
@@ -489,18 +526,19 @@ uniform int uCutN;`)
         for (let i = 0; i < 6; i++) {
           const a = cs[i], b = cs[(i + 1) % 6];
           const mx = (a.x + b.x) / 2 - center.x, mz = (a.z + b.z) / 2 - center.z, ml = Math.hypot(mx, mz);
-          sheetTri(R, center, a, b, { x: mx / ml, z: mz / ml }, NSUB, hf);
+          sheetTri(RB, center, a, b, { x: mx / ml, z: mz / ml }, NSUB, hf);
         }
       }
       // Eaves: overhang strip, fascia and soffit
       for (const e of boundary) {
         const { c0, c1, n } = e;
-        sheetQuad(R, c0, c1, c1.o, c0.o, n, NSUB, 2, hf);
+        sheetQuad(RB, c0, c1, c1.o, c0.o, n, NSUB, 2, hf);
         for (let j = 0; j < NSUB; j++) {
           const o0 = lerpP(c0.o, c1.o, j / NSUB), o1 = lerpP(c0.o, c1.o, (j + 1) / NSUB);
           const w0 = lerpP(c0, c1, j / NSUB), w1 = lerpP(c0, c1, (j + 1) / NSUB);
           const y0 = hf(o0.x, o0.z, o0.l), y1 = hf(o1.x, o1.z, o1.l);
-          B.quad(V(o0.x, y0, o0.z), V(o1.x, y1, o1.z), V(o1.x, y1 - FASCIA, o1.z), V(o0.x, y0 - FASCIA, o0.z), COL.fascia, 0);
+          const FA = thatch ? FASCIA * 1.8 : FASCIA;
+          B.quad(V(o0.x, y0, o0.z), V(o1.x, y1, o1.z), V(o1.x, y1 - FA, o1.z), V(o0.x, y0 - FA, o0.z), thatch ? COL.straw : COL.fascia, 0);
           B.quad(V(w0.x, baseY - 0.01, w0.z), V(w1.x, baseY - 0.01, w1.z), V(o1.x, y1 - FASCIA, o1.z), V(o0.x, y0 - FASCIA, o0.z), COL.soffit, 3);
         }
       }
@@ -517,12 +555,12 @@ uniform int uCutN;`)
         const top = a.l > baseY + H - 1e-3 && b.l > baseY + H - 1e-3;
         const pts = ridgeSample(a, b, NSUB, -0.012);
         const scl = pts.map(() => 1);
-        if (b.count === 1 && b.o) {
+        if (b.count === 1 && b.o && !thatch) {
           const o = b.o, yo = hf(o.x, o.z, o.l) - 0.012;
           pts.push(V(o.x, yo, o.z), V(o.x + b.mx * 0.07, yo + 0.07, o.z + b.mz * 0.07), V(o.x + b.mx * 0.09, yo + 0.15, o.z + b.mz * 0.09));
           scl.push(1, 0.85, 0.45);
         }
-        tube(B, pts, top ? ridgeProf(0.05, 0.1) : ridgeProf(0.038, 0.07), COL.ridge, 0, scl);
+        tube(B, pts, thatch ? ridgeProf(0.07, 0.08) : top ? ridgeProf(0.05, 0.1) : ridgeProf(0.038, 0.07), ridgeCol, 0, scl);
       };
       const seenEdge = new Set();
       for (const hi of hexInfo) {
@@ -544,8 +582,9 @@ uniform int uCutN;`)
         }
         if (cs.every(c => c.l < center.l - 1e-3)) {
           const y = hf(center.x, center.z, center.l);
-          prism(B, center.x, y - 0.02, center.z, 0.07, 0.05, 0.07, COL.ridge, 0);
-          prism(B, center.x, y + 0.05, center.z, 0.045, 0.0, 0.2, COL.bronze, 0);
+          prism(B, center.x, y - 0.02, center.z, 0.07, 0.05, 0.07, ridgeCol, 0);
+          if (thatch) prism(B, center.x, y + 0.05, center.z, 0.05, 0.02, 0.06, ridgeCol, 0);
+          else prism(B, center.x, y + 0.05, center.z, 0.045, 0.0, 0.2, COL.bronze, 0);
         }
       }
       for (const c of corners.values()) {
@@ -553,8 +592,9 @@ uniform int uCutN;`)
         const adj = hexInfo.filter(o => o.cs.includes(c));
         if (adj.some(o => o.center.l >= c.l - 1e-3)) continue;
         const y = hf(c.x, c.z, c.l);
-        prism(B, c.x, y - 0.02, c.z, 0.08, 0.06, 0.08, COL.ridge, 0);
-        prism(B, c.x, y + 0.06, c.z, 0.05, 0.0, 0.22, COL.bronze, 0);
+        prism(B, c.x, y - 0.02, c.z, 0.08, 0.06, 0.08, ridgeCol, 0);
+        if (thatch) prism(B, c.x, y + 0.06, c.z, 0.055, 0.02, 0.07, ridgeCol, 0);
+        else prism(B, c.x, y + 0.06, c.z, 0.05, 0.0, 0.22, COL.bronze, 0);
       }
 
       // Chimney point on the roof surface
@@ -974,8 +1014,9 @@ uniform int uCutN;`)
     m.userData.kbCollider = true;
     scene.add(m);
   }
-  if (R.count) {
-    const m = new THREE.Mesh(R.geometry(), roofMat);
+  for (const [buf, mat] of [[R, roofMat], [RT, thatchMat]]) {
+    if (!buf.count) continue;
+    const m = new THREE.Mesh(buf.geometry(), mat);
     m.castShadow = m.receiveShadow = true;
     m.userData.kbCollider = true;
     scene.add(m);

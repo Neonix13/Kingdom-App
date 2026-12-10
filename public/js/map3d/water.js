@@ -47,11 +47,20 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
       varying vec3 vW;
       #ifdef RIBBON
         attribute float edge;
+        attribute float aFlow;
+        attribute float aFade;
+        attribute float aSteep;
         varying float vEdge;
+        varying float vFlow;
+        varying float vFade;
+        varying float vSteep;
       #endif
       void main() {
         #ifdef RIBBON
           vEdge = edge;
+          vFlow = aFlow;
+          vFade = aFade;
+          vSteep = aSteep;
         #endif
         vec4 wp = modelMatrix * vec4( position, 1.0 );
         vW = wp.xyz;
@@ -81,6 +90,9 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
       varying vec3 vW;
       #ifdef RIBBON
         varying float vEdge;
+        varying float vFlow;
+        varying float vFade;
+        varying float vSteep;
       #endif
       ${WAR_FOG_PARS}
 
@@ -101,10 +113,18 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
           if ( depth < -0.03 ) discard;
         #endif
 
-        vec2 uv = vW.xz;
-        vec3 n1 = texture2D( uNormals, uv * 0.11 + vec2( uTime * 0.011, uTime * 0.007 ) ).rgb;
-        vec3 n2 = texture2D( uNormals, uv * 0.23 + vec2( -uTime * 0.009, uTime * 0.013 ) ).rgb;
-        vec3 n3 = texture2D( uNormals, uv * 0.53 + vec2( uTime * 0.02, -uTime * 0.017 ) ).rgb;
+        #ifdef RIBBON
+          // stream: ripples and foam carried downstream along the course (flow coordinate = arc length)
+          vec2 uv = vec2( vFlow, vEdge * 0.27 );
+          vec3 n1 = texture2D( uNormals, uv * vec2( 0.3, 0.45 ) + vW.xz * 0.05 - vec2( uTime * 0.045, 0.0 ) ).rgb;
+          vec3 n2 = texture2D( uNormals, uv * vec2( 0.62, 0.8 ) + vW.zx * 0.09 - vec2( uTime * 0.075, -0.37 ) ).rgb;
+          vec3 n3 = texture2D( uNormals, vW.xz * 0.53 + vec2( uTime * 0.012, -uTime * 0.01 ) ).rgb;
+        #else
+          vec2 uv = vW.xz;
+          vec3 n1 = texture2D( uNormals, uv * 0.11 + vec2( uTime * 0.011, uTime * 0.007 ) ).rgb;
+          vec3 n2 = texture2D( uNormals, uv * 0.23 + vec2( -uTime * 0.009, uTime * 0.013 ) ).rgb;
+          vec3 n3 = texture2D( uNormals, uv * 0.53 + vec2( uTime * 0.02, -uTime * 0.017 ) ).rgb;
+        #endif
         vec3 nt = ( n1 + n2 + n3 * 0.6 ) / 2.6 * 2.0 - 1.0;
         vec3 N = normalize( vec3( nt.x * 0.5, 1.0, nt.y * 0.5 ) );
 
@@ -126,11 +146,16 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
         float nh = max( dot( N, H ), 0.0 );
         col += uSunColor * ( pow( nh, 320.0 ) * 7.0 + pow( nh, 48.0 ) * 0.22 );
 
-        float fn = texture2D( uNoise, uv * 0.35 + vec2( uTime * 0.02, -uTime * 0.015 ) ).b;
-        float fn2 = texture2D( uNoise, uv * 0.9 - vec2( uTime * 0.03, uTime * 0.01 ) ).g;
         #ifdef RIBBON
-          float foam = smoothstep( 0.55, 0.95, ae ) * smoothstep( 0.3, 0.6, fn2 ) + smoothstep( 0.62, 0.8, fn ) * 0.35;
+          float fn = texture2D( uNoise, vec2( vFlow * 0.45 - uTime * 0.11, vEdge * 0.11 ) + vW.xz * 0.07 ).b;
+          float fn2 = texture2D( uNoise, vec2( vFlow * 1.1 - uTime * 0.18, vEdge * 0.23 + 0.5 ) + vW.zx * 0.13 ).g;
+          float foam = smoothstep( 0.6, 0.95, ae ) * smoothstep( 0.35, 0.65, fn2 ) * 0.8 + smoothstep( 0.68, 0.82, fn ) * 0.22 * ( 1.0 - ae );
+          // falling water: fast white streaks down the drop
+          float fall = texture2D( uNoise, vec2( vFlow * 0.9 - uTime * 0.9, vEdge * 0.6 ) ).r;
+          foam = max( foam, vSteep * ( 0.55 + 0.45 * smoothstep( 0.3, 0.7, fall ) ) );
         #else
+          float fn = texture2D( uNoise, uv * 0.35 + vec2( uTime * 0.02, -uTime * 0.015 ) ).b;
+          float fn2 = texture2D( uNoise, uv * 0.9 - vec2( uTime * 0.03, uTime * 0.01 ) ).g;
           float shore = 1.0 - smoothstep( 0.0, 0.1 + fn * 0.08, depth );
           float band = smoothstep( 0.55, 0.75, fn2 ) * ( 1.0 - smoothstep( 0.06, 0.26, depth ) );
           float foam = shore * smoothstep( 0.25, 0.6, fn * 0.6 + fn2 * 0.6 ) + band * 0.5;
@@ -138,10 +163,15 @@ export function createWaterMaterial({ fineTex, fineBounds, coarseTex, coarseBoun
         foam = clamp( foam, 0.0, 1.0 );
         col = mix( col, uFoam * ( 0.65 + 0.35 * diff ) * uLight, foam * 0.85 );
 
-        float alpha = mix( 0.3, 0.92, smoothstep( 0.1, 0.9, depth ) );
+        #ifdef RIBBON
+          float alpha = mix( 0.16, 0.5, smoothstep( 0.1, 0.3, depth ) );
+          alpha = max( alpha, vSteep * 0.85 );
+        #else
+          float alpha = mix( 0.3, 0.92, smoothstep( 0.1, 0.9, depth ) );
+        #endif
         alpha = max( alpha, foam * 0.9 );
         #ifdef RIBBON
-          alpha *= 1.0 - smoothstep( 0.7, 1.0, ae );
+          alpha *= ( 1.0 - smoothstep( 0.7, 1.0, ae ) ) * vFade;
         #else
           alpha *= smoothstep( -0.03, 0.03, depth );
         #endif

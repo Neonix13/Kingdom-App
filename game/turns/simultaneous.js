@@ -138,7 +138,7 @@ function validateOrder(room, playerId, unit, raw) {
     const targetId = raw.ability && typeof raw.ability === 'object' ? raw.ability.targetId : null;
     if (unit.activeAbility.target === 'enemy_army') {
       const tp = typeof targetId === 'string' ? room.getPlayer(targetId) : null;
-      if (!tp || tp.id === playerId || tp.isEliminated) return { error: 'Choisissez une armée ennemie cible.' };
+      if (!tp || tp.id === playerId || tp.isEliminated || room.areAllies(playerId, tp.id)) return { error: 'Choisissez une armée ennemie cible.' };
       order.ability = { targetId };
     } else order.ability = {};
   }
@@ -205,9 +205,17 @@ function validateOrder(room, playerId, unit, raw) {
     const stepCost = S.stanceCost;
     if (march) {
       // the changes paid this turn are those on the part walked this turn
-      let n = steps ? steps.length : 0, fitted = fit(Math.max(0, rules.snap(budget - n * stepCost)));
-      while (steps && n > 0 && steps.filter(s => s.at <= fitted).length < n) { n--; fitted = fit(Math.max(0, rules.snap(budget - n * stepCost))); }
-      if (steps) n = steps.filter(s => s.at <= fitted).length;
+      // (in order: a change is paid when the walk still reaches it once paid; otherwise the walk stops just before it, so
+      // the part walked never costs more than the speed left)
+      let n = 0, fitted = 0;
+      for (;;) {
+        fitted = fit(Math.max(0, rules.snap(budget - n * stepCost)));
+        const next = steps && steps[n];
+        if (!next || next.at > fitted) break;
+        if (fit(Math.max(0, rules.snap(budget - (n + 1) * stepCost))) >= next.at) { n++; continue; }
+        fitted = next.at - 1;
+        break;
+      }
       budget = Math.max(0, rules.snap(budget - n * stepCost));
       if (fitted < 1) return { error: 'Pas assez de vitesse pour avancer ce tour.' };
       order.path = out.slice(0, fitted);

@@ -220,7 +220,7 @@ class GameRoom {
     const { unit, ab } = c;
     if (unit.vanishedDay === this.dayNumber()) return { error: 'Déjà disparu pour la journée.' };
     for (const p of this.players) {
-      if (p.id === playerId) continue;
+      if (p.id === playerId || this.areAllies(playerId, p.id)) continue;
       for (const e of p.units) if (e.q !== null && hexDistance(e.q, e.r, unit.q, unit.r) <= ab.range && this.canSee(playerId, e)) return { error: `Un ennemi est à moins de ${ab.range} cases.` };
     }
     unit.vanishedDay = this.dayNumber();
@@ -1050,7 +1050,7 @@ class GameRoom {
 
   _enemyAdjacent(unit) {
     for (const p of this.players) {
-      if (p.id === unit.playerId) continue;
+      if (p.id === unit.playerId || this.areAllies(unit.playerId, p.id)) continue;
       for (const e of p.units) if (e.q !== null && hexDistance(e.q, e.r, unit.q, unit.r) === 1) return true;
     }
     return false;
@@ -1619,7 +1619,7 @@ class GameRoom {
     general.hasAttacked = true;
     this._record('motivate', { u: general.id, success, count: targets.length, ...(rallied.length ? { rallied } : {}) });
 
-    return { ok: true, success, critSuccess, critFail, charisma, d20, range, moralGain, count: targets.length, rallied: rallied.length };
+    return { ok: true, generalId: general.id, success, critSuccess, critFail, charisma, d20, range, moralGain, count: targets.length, rallied: rallied.length };
   }
 
   // Attack from a distance in one action: walk to (q, r), then strike. Everything is checked before the unit moves,
@@ -2159,7 +2159,7 @@ class GameRoom {
         combatLog.effects.push('Puissance +2 pendant 2 tours');
         const myCount = player.units.length;
         for (const p of this.players) {
-          if (p.id === playerId || p.isEliminated) continue;
+          if (p.id === playerId || p.isEliminated || this.areAllies(playerId, p.id)) continue;
           if (p.units.length < myCount) {
             for (const u of p.units) if (!u.isGeneral) { u.morale -= 1; if (u.morale < 0 && !u.isFleeing) { u.stance = 'marche'; u.isFleeing = true; } }
             combatLog.effects.push(`Moral de ${p.name} réduit de 1`);
@@ -2169,7 +2169,7 @@ class GameRoom {
       }
       case 'mou_bu': {
         const target = this.getPlayer(targetId);
-        if (!targetId || targetId === playerId || !target || target.isEliminated) return { error: 'Choisissez une armée ennemie cible.' };
+        if (!targetId || targetId === playerId || !target || target.isEliminated || this.areAllies(playerId, targetId)) return { error: 'Choisissez une armée ennemie cible.' };
         this.activeEffects.push({ type: 'armor_reduction', targetPlayerId: targetId, turnsLeft: 2, value: 1 });
         combatLog.targetPlayerId = targetId;
         combatLog.effects.push(`Armure de l'armée de ${target.name} -1 pendant 2 tours`);
@@ -2341,7 +2341,7 @@ class GameRoom {
     if (!ab || unit.speedRemaining < ab.cost) return false;
     if (ab.type === 'ambush') {
       if (unit.vanishedDay === this.dayNumber()) return false;
-      return !this.players.some(p => p.id !== playerId && p.units.some(e => e.q !== null && hexDistance(e.q, e.r, unit.q, unit.r) <= ab.range && this.canSee(playerId, e)));
+      return !this.players.some(p => p.id !== playerId && !this.areAllies(playerId, p.id) && p.units.some(e => e.q !== null && hexDistance(e.q, e.r, unit.q, unit.r) <= ab.range && this.canSee(playerId, e)));
     }
     if (ab.type !== 'sabotage' && ab.type !== 'build') return false;
     for (const [dq, dr] of [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]) {
@@ -2362,7 +2362,7 @@ class GameRoom {
 
   _hasTargetInRange(playerId, unit, vis) {
     for (const p of this.players) {
-      if (p.id === playerId || p.isEliminated) continue;
+      if (p.id === playerId || p.isEliminated || this.areAllies(playerId, p.id)) continue;
       for (const t of p.units) {
         if (t.q === null) continue;
         if (this.combatKind(unit, t) && this.canSee(playerId, t, t.q, t.r, vis)) return true;

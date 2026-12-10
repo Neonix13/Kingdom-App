@@ -371,6 +371,8 @@ function run(room, ordersByPlayer, seed) {
   function targetUnit(c) {
     const t = c.target ? room.findUnit(c.target) : null;
     if (!t || !alive(room, t)) return null;
+    // a target rallied into this side (or an ally's) during the turn is no longer an enemy
+    if (t.playerId === c.u.playerId || room.areAllies(c.u.playerId, t.playerId)) return null;
     return t;
   }
 
@@ -533,7 +535,8 @@ function run(room, ordersByPlayer, seed) {
       pathTrail.get(u.id).push(posOf(u));
     }
     const ambush = (c, by) => {
-      c.done = true; c.path = []; c.budget = 0;
+      // the ambushed unit loses the rest of its speed and its orders: no strike or shot this turn
+      c.done = true; c.path = []; c.budget = 0; c.target = null;
       room._reveal(by);
       c.u.facing = hexFacing(c.u.q, c.u.r, by.q, by.r);
       const ev = { k: 'ambush', u: c.u.id, by: by.id, q: by.q, r: by.r, playerId: c.owner, byPlayerId: by.playerId };
