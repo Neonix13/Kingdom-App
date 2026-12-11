@@ -11,7 +11,7 @@
       terrainCost: { plain: 1, road: 1 / 2, forest: 1.5, river: 2, building: 1, bridge: 1 / 2 }, // a bridge is a road over the water
       slopeUpPerLevel: 1,     // +1 per height level climbed (edge without cliff)
       slopeDownPerLevel: 0,   // free downhill
-      blockedSegments: ['cliff', 'mur'],          // impassable for everyone (line of sight is not affected)
+      blockedSegments: ['cliff', 'cascade', 'mur'], // impassable for everyone (line of sight is not affected); a cascade (waterfall) takes no ladder
       ladder: { segment: 'echelle', cost: 3 },    // infantry and generals only; fixed cost, ignores the slope
       mountedCategories: ['Chevaux', 'Chars'],    // never cross cliffs, walls, ladders or stone stairs (escalier: fixed cost in segments data)
     },
@@ -72,7 +72,7 @@
         canopyTerrains: ['forest'],
         buildingTerrains: ['building'],
         segmentHeights: { mur: 1.5 },   // sight-blocking segments (others, e.g. barrières, fences, do not block)
-        terrainSegments: ['cliff'],     // drawn by the relief itself
+        terrainSegments: ['cliff', 'cascade'], // drawn by the relief itself
         defaultWallHeight: 1.5,         // other impassable segments
       },
     },

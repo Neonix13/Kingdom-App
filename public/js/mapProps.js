@@ -227,7 +227,7 @@
         if (Math.abs((H[k] || 0) - (H[nk] || 0)) < AUTO_CLIFF_DH) continue;
         const ek = edgeKey(q, r, q + DIRS[d][0], r + DIRS[d][1]);
         const t = (segments || {})[ek];
-        if (t === 'cliff' || t === 'mur' || STEEP_PASSABLE.indexOf(t) !== -1) continue;
+        if (t === 'cliff' || t === 'cascade' || t === 'mur' || STEEP_PASSABLE.indexOf(t) !== -1) continue;
         out[ek] = 'cliff';
       }
     }

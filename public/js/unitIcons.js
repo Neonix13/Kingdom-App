@@ -1,9 +1,9 @@
 // Unit emblems (48×48 filled silhouettes in currentColor): used wherever a unit needs a small symbol
 (function () {
   const S = (d) => `<svg class="ku-ico" viewBox="0 0 48 48" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${d}</svg>`;
-  const horse = 'M12 45C10 36 10 26 14 18L15 10L17 4L20.5 10C24 10 27 12 30 16L38 25C41 28 42 31 40 33.5C38.5 35 36 34.5 34 33L29 31C27 31 25.5 32 25.5 34C25.5 38 27.5 42 29 45Z'
-    + 'M23.4 17.2a1.7 1.2 0 1 0 3.4 0a1.7 1.2 0 1 0-3.4 0Z' + 'M36.4 29.4a1.1 1.1 0 1 0 2.2 0a1.1 1.1 0 1 0-2.2 0Z';
-  const mane = '<path d="M14 18C9 20 6.5 26 7.5 33C8.5 29 10 26 12.5 24C9.5 29 9.5 35 11 40C11.3 34 12.4 29.5 14.2 26.5Z"/>';
+  const horse = 'M13 46C11 37 10.5 27 14.5 18C15.3 14.5 16 12 16.6 9.5L16 2.5L19.6 6.8L22.2 3L23.4 8.6C27 10 30 12.5 32.5 15.8L40 25C41.6 27 41.6 29.6 40.2 31.2L37.4 31.2L38.8 32.6C37.4 34 35.4 34.2 33.5 33.2L28.5 30.5C26.5 30 25.2 31.5 25.8 34C26.8 38 29 42 31 46Z'
+    + 'M23.2 16.2a1.9 1.2 30 1 0 3.8 0a1.9 1.2 30 1 0-3.8 0Z' + 'M37.2 27.2a1.1 .9 0 1 0 2.2 0a1.1 .9 0 1 0-2.2 0Z';
+  const mane = '<path d="M17 9C13 10.5 9.5 14 8 19.5C9.5 18.8 11 18.6 12.6 18.8C9.5 21.5 7 25 6.5 29C8 28 9.6 27.6 11.2 27.8C9 30.5 7.6 34 7.6 38C8.6 37 9.8 36.4 11.2 36.3L13 30L14.5 18Z"/>';
   const bow = '<path d="M5 17C6 9 9 6 17 5C29 6 40 14 42 27C43 35 40 40 31 43" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'
     + '<path d="M5 17L31 43" stroke="currentColor" stroke-width="1.4"/>'
     + '<path d="M9 39L36 12" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>'
@@ -25,8 +25,8 @@
       + '<rect x="21.8" y="7.5" width="4.4" height="9.5" rx="1"/><circle cx="24" cy="5.2" r="2.8"/>'
       + '<path d="M35.5 31C35.5 31 31.5 36 31.5 38.8a4 4 0 0 0 8 0C39.5 36 35.5 31 35.5 31Z"/>'),
     cavalier_leger: S(`<path d="${horse}"/>${mane}`),
-    cavalier_lourd: S(`<path d="${horse}M24.2 14.2L34.6 22.6L33.2 24.2L22.8 15.8Z"/>${mane}`
-      + '<path d="M17 4.5C14.5 1 18.5-.5 21.5 1.5C23.2 2.6 24 4.4 23.5 6C22 4.5 20 4 18.5 5.5Z"/><path d="M9 39H31L28.5 46H11.5Z"/>'),
+    cavalier_lourd: S(`<path d="${horse}M27.5 13.4L36.6 24.8L35 26L26 14.6ZM12.6 31L26.6 34.4L27 36.2L12.5 33ZM12.4 38.6L28.4 41.4L28.9 43.2L12.6 40.6Z"/>${mane}`
+      + '<path d="M18.5 4C17 0 21-.5 24 1.5C25.5 2.5 26 4 25.5 5.5C24 4.2 22 4 20.5 5.5Z"/>'),
     archer: S(bow),
     archer_elite: S('<g transform="translate(10 11) scale(.76)">' + bow + '</g><path d="M1.5 12L2.6 2.5L6.6 6.6L9.5 1L12.4 6.6L16.4 2.5L17.5 12Z"/><rect x="1.5" y="13.3" width="16" height="2.8" rx="1"/>'),
     batisseurs: S('<g transform="rotate(-38 24 24)"><path d="M11 5H33C35 5 36.5 6.5 36.5 8.5V12.5C36.5 14.5 35 16 33 16H11Z"/><path d="M11 5L7 7V14L11 16Z"/><rect x="21.6" y="16" width="4.8" height="29" rx="2.2"/></g>'

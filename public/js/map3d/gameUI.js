@@ -66,7 +66,7 @@ export function createGameUI({ world, container, bridge, getView }) {
   panel.id = 'v3-settings';
   const levelOpts = world.LEVELS.map((l, i) => `<option value="${i}">${l.name}</option>`).join('');
   panel.innerHTML = `
-    <h4>RÉGLAGES 3D</h4>
+    <h4>RÉGLAGES 3D<button type="button" class="v3-close" aria-label="Fermer" title="Fermer (Échap)">×</button></h4>
     <label>Couleurs <select data-k="colors"><option value="kingdom">Kingdom (chaudes, contrastées)</option><option value="naturel">Naturelles</option></select></label>
     <label>Brouillard de guerre <select data-k="fogStyle"><option value="dark">Sombre (ciel noir)</option><option value="light">Léger (ciel normal)</option></select></label>
     <label>Qualité <select data-k="quality"><option value="auto">Auto (60 fps)</option>${levelOpts}</select></label>
@@ -82,13 +82,23 @@ export function createGameUI({ world, container, bridge, getView }) {
     <label>Dés 3D <input type="checkbox" data-k="dice"></label>
     <label>Ralentis sur les unités détruites <input type="checkbox" data-k="killCam"></label>
     <label>Profondeur de champ <input type="checkbox" data-k="dof"></label>
-    <div class="row"><button data-act="photo">Mode photo (P)</button><button data-act="top">Stratégie (M)</button></div>
-    <div class="row"><button data-act="walk">Promenade sur le terrain (B)</button></div>
-    <div class="hint">Caméra façon Total War / Baldur's Gate 3 : ZQSD / WASD / flèches ou souris au bord de l'écran : déplacer · A/E : pivoter · molette ou Page préc. / suiv. : zoom (la caméra se couche en s'approchant, plonge en s'éloignant) · clic molette ou clic droit maintenu : pivoter et incliner · Maj : plus vite · Fin : nord en haut · Origine ou Espace : centrer sur l'unité<br>
-    Clic gauche : sélection · glisser : déplacer la vue · clic gauche maintenu sur l'unité ou la fin de son trajet : orienter · Échap : désélectionner · B : promenade · M, Tab ou dézoom maximal : vue Stratégie</div>`;
+    ${tbCam ? '' : `<div class="row"><button data-act="photo">Mode photo (P)</button><button data-act="top">Stratégie (M)</button></div>
+    <div class="row"><button data-act="walk">Promenade sur le terrain (B)</button></div>`}`;
   container.appendChild(panel);
-  gear.addEventListener('click', (e) => { e.stopPropagation(); panel.classList.toggle('open'); });
-  document.addEventListener('pointerdown', (e) => { if (!panel.contains(e.target) && e.target !== gear) panel.classList.remove('open'); });
+  if (tbCam) {
+    const toolWalk = document.createElement('button');
+    toolWalk.className = 'tool-btn tb-row';
+    toolWalk.id = 'tool-walk';
+    toolWalk.title = 'Se promener sur le terrain à hauteur d\'homme (B)';
+    toolWalk.innerHTML = '<svg class="tb-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13" cy="4.5" r="2"></circle><path d="M11 21l2-6-3-3 1-4 4 3 3 1M9 12l-2 3"></path></svg><span>Promenade</span><kbd>B</kbd>';
+    tbCam.appendChild(toolWalk);
+    toolWalk.addEventListener('click', () => { document.body.classList.remove('hud-tools'); const v = getView(); if (v && !v.mapMode) walker.enter(); });
+    document.getElementById('tool-photo')?.addEventListener('click', () => { document.body.classList.remove('hud-tools'); setPhoto(true); });
+    document.getElementById('tool-topview')?.addEventListener('click', () => { document.body.classList.remove('hud-tools'); const v = getView(); if (v && v.toggleMapMode) v.toggleMapMode(); });
+  }
+  gear.addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('snd-popup')?.classList.remove('open'); panel.classList.toggle('open'); });
+  panel.querySelector('.v3-close').addEventListener('click', () => panel.classList.remove('open'));
+  document.addEventListener('pointerdown', (e) => { if (!panel.contains(e.target) && !gear.contains(e.target)) panel.classList.remove('open'); });
 
   for (const el of panel.querySelectorAll('[data-k]')) {
     const k = el.dataset.k;
@@ -100,9 +110,9 @@ export function createGameUI({ world, container, bridge, getView }) {
       apply(k);
     });
   }
-  panel.querySelector('[data-act=photo]').addEventListener('click', () => setPhoto(true));
-  panel.querySelector('[data-act=top]').addEventListener('click', () => { panel.classList.remove('open'); const v = getView(); if (v && v.toggleMapMode) v.toggleMapMode(); });
-  panel.querySelector('[data-act=walk]').addEventListener('click', () => { panel.classList.remove('open'); walker.enter(); });
+  panel.querySelector('[data-act=photo]')?.addEventListener('click', () => setPhoto(true));
+  panel.querySelector('[data-act=top]')?.addEventListener('click', () => { panel.classList.remove('open'); const v = getView(); if (v && v.toggleMapMode) v.toggleMapMode(); });
+  panel.querySelector('[data-act=walk]')?.addEventListener('click', () => { panel.classList.remove('open'); walker.enter(); });
 
   function apply(k) {
     if (!k || k === 'quality') {

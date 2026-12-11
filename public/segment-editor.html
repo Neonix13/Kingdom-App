@@ -65,6 +65,9 @@
       <button class="seg-btn" data-seg="cliff">
         <span class="seg-swatch" style="background:#8888aa;"></span> Falaise
       </button>
+      <button class="seg-btn" data-seg="cascade">
+        <span class="seg-swatch" style="background:#7fd6e8;"></span> Cascade
+      </button>
       <button class="seg-btn" data-seg="bridge">
         <span class="seg-swatch" style="background:#e8a040;"></span> Pont
       </button>
@@ -148,6 +151,7 @@ const DIRS = [[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
 const SEGMENT_COLORS = {
   river:           '#4a90d9',
   cliff:           '#8888aa',
+  cascade:         '#7fd6e8',
   bridge:          '#e8a040',
   passerelle:      '#c8b060',
   barriere:        '#4a8040',
@@ -157,7 +161,7 @@ const SEGMENT_COLORS = {
 };
 
 const SEGMENT_LABELS = {
-  river:'Rivière', cliff:'Falaise', bridge:'Pont', passerelle:'Passerelle',
+  river:'Rivière', cliff:'Falaise', cascade:'Cascade', bridge:'Pont', passerelle:'Passerelle',
   barriere:'Barrière', chevaux_de_frise:'Chvx de frise', mur:'Mur', echelle:'Échelle',
 };
 

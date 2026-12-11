@@ -24,8 +24,48 @@ const ICONS = {
   exit: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M14 4H5v16h9"></path><path d="M10 12h10M16 8l4 4-4 4"></path></svg>',
   map: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"></path><path d="M9 4v14M15 6v14"></path></svg>',
   journal: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"></path><path d="M8 9h8M8 12h5"></path></svg>',
-  tools: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>',
+  menu: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>',
+  tools: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"></path><circle cx="15" cy="6" r="2"></circle><circle cx="9" cy="12" r="2"></circle><circle cx="17" cy="18" r="2"></circle></svg>',
+  keys: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="1.5"></rect><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M6 14h1M9 14h6M17 14h1"></path></svg>',
 };
+const KEY_HELP = [
+  ['Partie', [
+    ['Entrée', 'Fin du tour / valider les ordres'],
+    ['J', 'Journal et chat'],
+    ['Échap', 'Fermer le panneau ouvert, sinon désélectionner'],
+    ['?', 'Cette aide'],
+  ]],
+  ['Unité sélectionnée', [
+    ['R', 'Déplacer'],
+    ['F', 'Attaquer'],
+    ['C', 'Capacité'],
+    ['O', 'Orienter'],
+    ['1 à 6', 'Postures (à nouveau : retirer)'],
+    ['V', 'Motiver (général)'],
+    ['T', 'Mode tracé (planification)'],
+  ]],
+  ['Ordres à la souris', [
+    ['Clic', 'Choisir l\'unité, puis sa destination'],
+    ['Clic maintenu', 'Donner l\'ordre directement'],
+    ['Maj + clic', 'Ajouter une étape (la dernière est la destination)'],
+    ['Ctrl + clic', 'Choisir une étape du trajet pour y changer de posture'],
+    ['Clic droit glissé', 'Orientation à l\'arrivée'],
+    ['Alt + clic', 'Porte : choisir l\'autre niveau (passage ou chemin de ronde)'],
+    ['Échap / Retour arrière', 'Retirer la dernière étape'],
+  ]],
+  ['Caméra 3D', [
+    ['ZQSD / flèches', 'Déplacer la vue (ou souris au bord de l\'écran)'],
+    ['A / E', 'Pivoter'],
+    ['Molette', 'Zoom'],
+    ['Clic droit maintenu', 'Pivoter et incliner'],
+    ['Maj', 'Plus vite'],
+    ['Espace / Origine', 'Centrer sur l\'unité'],
+    ['Fin', 'Nord en haut'],
+    ['M / Tab', 'Vue Stratégie'],
+    ['P', 'Mode photo'],
+    ['B', 'Promenade sur le terrain'],
+  ]],
+];
 
 const lex = new Map();
 // Script-level let/const of game.js (gameState, stanceNames, ...) are not on window; read them from the global scope.
@@ -55,15 +95,16 @@ export function mountBattleHud(bridge, view) {
       <div class="hud-scores"></div>
       <div class="hud-timer"></div>
       <div class="hud-group" role="group" aria-label="Vue">
-        <button class="hud-ibtn" data-hud="2d" title="Vue 2D" aria-label="Vue 2D">2D</button>
-        <button class="hud-ibtn" data-hud="map" title="Vue Stratégie, de haut (M) — ou dézoomer au maximum" aria-label="Vue Stratégie">${ICONS.map}</button>
+        <button class="hud-ibtn" data-hud="2d" title="Passer en vue 2D" aria-label="Passer en vue 2D">2D</button>
+        <button class="hud-ibtn" data-hud="map" title="Vue Stratégie : la carte vue de haut (M)" aria-label="Vue Stratégie">${ICONS.map}</button>
       </div>
       <div class="hud-menuwrap">
-        <button class="hud-ibtn" data-hud="menu" title="Menu : règles, journal, outils" aria-label="Menu" aria-haspopup="true" aria-expanded="false">${ICONS.tools}<span class="hud-dot"></span></button>
+        <button class="hud-ibtn" data-hud="menu" title="Menu : journal, outils, règles, raccourcis" aria-label="Menu" aria-haspopup="true" aria-expanded="false">${ICONS.menu}<span class="hud-dot"></span></button>
         <div class="hud-menu" role="menu" hidden>
-          <button role="menuitem" data-hud="rules">${ICONS.rules}<span>Règles</span></button>
           <button role="menuitem" data-hud="journal">${ICONS.journal}<span>Journal et chat</span><kbd>J</kbd><span class="hud-dot"></span></button>
           <button role="menuitem" data-hud="tools">${ICONS.tools}<span>Outils et réglages</span></button>
+          <button role="menuitem" data-hud="rules">${ICONS.rules}<span>Règles du jeu</span></button>
+          <button role="menuitem" data-hud="keys">${ICONS.keys}<span>Raccourcis clavier</span><kbd>?</kbd></button>
         </div>
       </div>
       <button class="hud-ibtn hud-exit" data-hud="exit" title="Quitter la partie (retour au menu)" aria-label="Quitter la partie">${ICONS.exit}</button>
@@ -125,18 +166,19 @@ export function mountBattleHud(bridge, view) {
     if (n && !n.dataset.hudWatched) { n.dataset.hudWatched = '1'; mo.observe(n, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['style', 'class', 'disabled'] }); }
   };
 
-  // ---- top-right buttons ----
+  // ---- top-right buttons and panels: one panel at a time; Escape or a click outside closes them (the journal: Escape, J or its ×) ----
   root.addEventListener('click', (e) => {
     const b = e.target.closest('[data-hud]');
     if (!b) return;
     const a = b.dataset.hud;
-    if (a === 'menu') { setMenu(el.menu.hidden); return; }
+    if (a === 'menu') { const on = el.menu.hidden; if (on) closePanels(); setMenu(on); return; }
     if (b.closest('.hud-menu')) setMenu(false);
     if (a === '2d') window.toggleView3d && window.toggleView3d();
-    else if (a === 'rules') window.toggleRules && window.toggleRules();
+    else if (a === 'rules') { const on = !rulesOpen(); closePanels(); if (on) window.toggleRules && window.toggleRules(); syncPanels(); }
     else if (a === 'journal') toggleDrawer();
+    else if (a === 'keys') toggleKeys();
     else if (a === 'map') { window.view3d && window.view3d.toggleMapMode && window.view3d.toggleMapMode(); }
-    else if (a === 'tools') { document.body.classList.toggle('hud-tools'); document.body.classList.remove('hud-drawer'); render(); }
+    else if (a === 'tools') { const on = !document.body.classList.contains('hud-tools'); closePanels(); document.body.classList.toggle('hud-tools', on); syncPanels(); render(); }
     else if (a === 'exit') {
       if (b.classList.contains('armed')) { window.leaveGame && window.leaveGame(); return; }
       b.classList.add('armed');
@@ -150,25 +192,79 @@ export function mountBattleHud(bridge, view) {
     el.menu.hidden = !on;
     el.menuBtn.classList.toggle('on', on);
     el.menuBtn.setAttribute('aria-expanded', String(on));
+    syncPanels();
   }
-  const closeTools = () => { if (document.body.classList.contains('hud-tools')) { document.body.classList.remove('hud-tools'); render(); } };
+  const subPanels = () => [$('v3-settings'), $('snd-popup')].filter(Boolean);
+  const openSub = () => subPanels().find((p) => p.classList.contains('open'));
+  const rulesOpen = () => $('overlay-rules')?.style.display === 'flex';
+  const keysBox = document.createElement('div');
+  keysBox.className = 'overlay';
+  keysBox.id = 'overlay-keys';
+  keysBox.style.display = 'none';
+  keysBox.innerHTML = `<div class="overlay-box hud-keys" role="dialog" aria-label="Raccourcis clavier">
+    <button type="button" class="hud-keys-close" aria-label="Fermer" title="Fermer (Échap)">×</button>
+    <h2>Raccourcis clavier</h2>
+    <div class="hud-keys-grid">${KEY_HELP.map(([title, rows]) => `<section><h3>${esc(title)}</h3><dl>${rows.map(([k, d]) => `<dt><kbd>${esc(k)}</kbd></dt><dd>${esc(d)}</dd>`).join('')}</dl></section>`).join('')}</div>
+  </div>`;
+  document.body.appendChild(keysBox);
+  const keysOpen = () => keysBox.style.display === 'flex';
+  keysBox.addEventListener('click', (e) => { if (e.target === keysBox || e.target.closest('.hud-keys-close')) toggleKeys(false); });
+  function toggleKeys(force) {
+    const on = force != null ? force : !keysOpen();
+    if (on) closePanels();
+    keysBox.style.display = on ? 'flex' : 'none';
+    syncPanels();
+  }
+  const closeTools = () => {
+    for (const p of subPanels()) p.classList.remove('open');
+    if (document.body.classList.contains('hud-tools')) { document.body.classList.remove('hud-tools'); render(); }
+  };
+  function closePanels() {
+    setMenu(false);
+    closeTools();
+    if (document.body.classList.contains('hud-drawer')) toggleDrawer(false);
+    if (rulesOpen()) window.toggleRules && window.toggleRules();
+    if (keysOpen()) keysBox.style.display = 'none';
+    syncPanels();
+  }
+  // Escape closes the most recent layer first (menu, sub-panel, tools, help, rules, journal) and is then not used to deselect
+  function closeTop() {
+    if (!el.menu.hidden) { setMenu(false); return true; }
+    const sub = openSub();
+    if (sub) { sub.classList.remove('open'); syncPanels(); return true; }
+    if (document.body.classList.contains('hud-tools')) { closeTools(); syncPanels(); return true; }
+    if (keysOpen()) { toggleKeys(false); return true; }
+    if (rulesOpen()) { window.toggleRules && window.toggleRules(); syncPanels(); return true; }
+    if (document.body.classList.contains('hud-drawer')) { toggleDrawer(false); return true; }
+    return false;
+  }
+  // The tutorial coach shares the top-right corner: it steps aside while a panel is open, and hides behind a dialog
+  function syncPanels() {
+    const b = document.body.classList;
+    b.toggle('hud-panel', !el.menu.hidden || b.contains('hud-tools') || b.contains('hud-drawer') || !!openSub());
+    b.toggle('hud-sub', !!openSub());
+    b.toggle('hud-modal', rulesOpen() || keysOpen());
+  }
   document.addEventListener('pointerdown', (e) => {
     if (e.target.closest('.hud-menuwrap')) return;
     if (!el.menu.hidden) setMenu(false);
-    if (!e.target.closest('#toolbar') && !e.target.closest('#v3-settings')) closeTools();
+    if (!e.target.closest('#toolbar') && !e.target.closest('#v3-settings') && !e.target.closest('#snd-popup')) closeTools();
+    syncPanels();
   }, true);
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    if (!el.menu.hidden) setMenu(false);
-    closeTools();
-  });
-  $('toolbar')?.querySelector('.tb-head')?.insertAdjacentHTML('beforeend', '<button type="button" class="tb-close" aria-label="Fermer" title="Fermer">×</button>');
-  $('toolbar')?.addEventListener('click', (e) => { if (e.target.closest('.tb-close')) closeTools(); });
+  window.addEventListener('keydown', (e) => {
+    if (!active || e.key !== 'Escape' || editable(document.activeElement)) return;
+    if (closeTop()) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  $('toolbar')?.querySelector('.tb-head')?.insertAdjacentHTML('beforeend', '<button type="button" class="tb-close" aria-label="Fermer" title="Fermer (Échap)">×</button>');
+  $('toolbar')?.addEventListener('click', (e) => { if (e.target.closest('.tb-close')) { closeTools(); syncPanels(); } });
+  $('sidebar-header')?.insertAdjacentHTML('beforeend', '<button type="button" class="hud-drawer-close" aria-label="Fermer le journal" title="Fermer (Échap ou J)">×</button>');
+  $('sidebar-header')?.addEventListener('click', (e) => { if (e.target.closest('.hud-drawer-close')) toggleDrawer(false); });
   function toggleDrawer(force) {
     const on = force != null ? force : !document.body.classList.contains('hud-drawer');
+    if (on) { setMenu(false); closeTools(); if (keysOpen()) keysBox.style.display = 'none'; if (rulesOpen()) window.toggleRules && window.toggleRules(); }
     document.body.classList.toggle('hud-drawer', on);
+    syncPanels();
     if (on) {
-      document.body.classList.remove('hud-tools');
       const tab = $('tab-chat');
       if (tab && tab.classList.contains('unread') && window.switchSidebarTab) window.switchSidebarTab('chat');
       else if (window.switchSidebarTab && document.querySelector('.sidebar-tab.active')?.textContent.includes('Unités')) window.switchSidebarTab('history');
@@ -199,7 +295,7 @@ export function mountBattleHud(bridge, view) {
     el.tools.classList.toggle('on', document.body.classList.contains('hud-tools'));
     const vb = root.querySelector('[data-hud="2d"]');
     const label = view.active ? '2D' : '3D';
-    if (vb.textContent !== label) { vb.textContent = label; vb.title = vb.ariaLabel = `Vue ${label}`; }
+    if (vb.textContent !== label) { vb.textContent = label; vb.title = vb.ariaLabel = `Passer en vue ${label}`; }
     const mb = root.querySelector('[data-hud="map"]');
     mb.hidden = !view.active;
     mb.classList.toggle('on', !!(window.view3d && window.view3d.mapMode));
@@ -812,6 +908,7 @@ export function mountBattleHud(bridge, view) {
   window.addEventListener('keydown', (e) => {
     if (!active || editable(document.activeElement) || e.metaKey || e.ctrlKey || e.altKey || CAM_CODES.has(e.code)) return;
     if (document.body.classList.contains('v3-photo')) return;
+    if (e.key === '?') { e.preventDefault(); toggleKeys(); return; }
     const overlayOpen = [...document.querySelectorAll('.overlay')].some((o) => o.style.display && o.style.display !== 'none');
     if (overlayOpen) return;
     const act = ACTIONS.find((a) => a.key === e.code);
@@ -842,6 +939,7 @@ export function mountBattleHud(bridge, view) {
     if (toolsHi && !document.body.classList.contains('hud-tools')) el.tools.classList.add('tuto-highlight');
     const coach = $('tuto-coach');
     document.body.classList.toggle('hud-coach', !!coach && coach.style.display !== 'none' && !coach.classList.contains('minimized'));
+    syncPanels();
   }, 400);
 
   const area = $('canvas-area');
@@ -892,7 +990,8 @@ export function mountBattleHud(bridge, view) {
     document.body.classList.toggle('hud-d', on);
     document.body.classList.toggle('hud-2d', on && !view.active);
     if (!on) {
-      document.body.classList.remove('hud-drawer', 'hud-tools', 'hud-coach');
+      document.body.classList.remove('hud-drawer', 'hud-tools', 'hud-coach', 'hud-panel', 'hud-sub', 'hud-modal');
+      keysBox.style.display = 'none';
     } else {
       watchSim();
       render();
@@ -904,7 +1003,8 @@ export function mountBattleHud(bridge, view) {
   function setView() {
     document.body.classList.toggle('hud-2d', active && !view.active);
     tip2d.style.display = 'none';
-    if (!view.active) document.body.classList.remove('hud-tools');
+    if (!view.active) closeTools();
+    syncPanels();
     invalidate();
     requestAnimationFrame(resizeView);
   }

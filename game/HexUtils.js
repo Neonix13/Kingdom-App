@@ -96,7 +96,7 @@ const DEPLOY_INTER_ZONE_EXCLUSION = 8;
 // maxTiles: the zone keeps only that many tiles, the ones closest to its centre (same size for every player, scaled on
 // the budget like the random zones)
 // Edge two neighbouring hexes can be crossed on foot (no cliff or wall: sd = effective segments, automatic cliffs included)
-const ZONE_BLOCKING = new Set(['cliff', 'mur']);
+const ZONE_BLOCKING = new Set(['cliff', 'cascade', 'mur']);
 const walkable = (sd, q1, r1, q2, r2) => !ZONE_BLOCKING.has(sd[segmentEdgeKey(q1, r1, q2, r2)]);
 
 // A deployment zone grown from `center` through walkable edges only, over the hexes allowed(key), lowest priority(q, r)

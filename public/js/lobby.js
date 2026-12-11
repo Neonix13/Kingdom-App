@@ -1159,11 +1159,12 @@ const UNIT_GROUPS = [
 const GROUP_ICONS = {
   inf: '<path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/><path d="M12 7v9M9 11h6"/>',
   tir: '<path d="M6 3c9 3 9 15 0 18"/><path d="M6 3v18M6 12h14M16 8l4 4-4 4"/>',
-  cav: '<path d="M8 21v-5l-3-3 2-6 6-4 3 3 4 1-1 4h-3l-2 2v8"/><circle cx="14" cy="7.5" r=".6" fill="currentColor"/>',
   char: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2"/><path d="M12 4v6M12 14v6M4 12h6M14 12h6M6.3 6.3l4.3 4.3M13.4 13.4l4.3 4.3M17.7 6.3l-4.3 4.3M10.6 13.4l-4.3 4.3"/>',
   spe: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
 };
-const groupIcon = (id, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GROUP_ICONS[id] || GROUP_ICONS.spe}</svg>`;
+const groupIcon = (id, size = 18) => id === 'cav'
+  ? `<svg width="${size}" height="${size}" viewBox="0 0 48 48" fill="currentColor" fill-rule="evenodd" aria-hidden="true">${self.KBUnitIcon('cavalier_leger').replace(/^<svg[^>]*>|<\/svg>$/g, '')}</svg>`
+  : `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${GROUP_ICONS[id] || GROUP_ICONS.spe}</svg>`;
 const UNIT_STATS = [['attack', 'Attaque', 'ATQ'], ['defense', 'Défense', 'DÉF'], ['power', 'Puissance', 'PUI'], ['armor', 'Armure', 'ARM'], ['speed', 'Vitesse', 'VIT']];
 const fmtGold = (n) => Number(n || 0).toLocaleString('fr-FR');
 

@@ -12,6 +12,7 @@ export const TERRAIN_BY_ID = Object.fromEntries(TERRAINS.map((t) => [t.id, t]));
 
 export const SEGMENTS = [
   { id: 'cliff', name: 'Falaise', color: '#b4b4d8' },
+  { id: 'cascade', name: 'Cascade (falaise + rivière)', color: '#7fd6e8' },
   { id: 'mur', name: 'Mur', color: '#e0e0e0' },
   { id: 'river', name: 'Rivière', color: '#4aa0ff' },
   { id: 'barriere', name: 'Barrière', color: '#6ccf50' },

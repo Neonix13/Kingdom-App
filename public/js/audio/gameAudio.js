@@ -42,8 +42,8 @@ export function attachGameAudio(bridge) {
   pop.innerHTML = `${slider('masterVolume', 'Général')}${slider('musicVolume', 'Musique')}${slider('sfxVolume', 'Effets')}${slider('ambienceVolume', 'Ambiance')}
     <label>Muet <input type="checkbox" data-k="muted" ${s.muted ? 'checked' : ''}></label>`;
   (document.getElementById('canvas-area') || document.body).appendChild(pop);
-  btn.addEventListener('click', (e) => { e.stopPropagation(); pop.classList.toggle('open'); });
-  document.addEventListener('pointerdown', (e) => { if (!pop.contains(e.target) && e.target !== btn) pop.classList.remove('open'); });
+  btn.addEventListener('click', (e) => { e.stopPropagation(); document.getElementById('v3-settings')?.classList.remove('open'); pop.classList.toggle('open'); });
+  document.addEventListener('pointerdown', (e) => { if (!pop.contains(e.target) && !btn.contains(e.target)) pop.classList.remove('open'); });
   for (const el of pop.querySelectorAll('input')) {
     el.addEventListener('input', () => {
       if (el.dataset.k === 'muted') audio.mute(el.checked);

@@ -25,7 +25,7 @@ const HEX_SIZE = 1.0;
 const HEX_HEIGHT_STEP = 0.6;
 const WATER_LEVEL = 0.35;
 const RIVERBED_HEIGHT = 0.1;
-const STREAM_DEPTH = 0.22;
+const STREAM_DEPTH = 0.15;
 const sqrt3 = Math.sqrt(3);
 
 
@@ -60,7 +60,7 @@ const MP = (typeof self !== 'undefined' && self.KBMapProps) || null;
 const ruleSegSet = new Map(Object.entries(MP ? MP.effectiveSegments(segmentData, decor, heightData) : segmentData));
 const getRuleSegType = (q1, r1, q2, r2) => ruleSegSet.get(`${q1},${r1}|${q2},${r2}`) || ruleSegSet.get(`${q2},${r2}|${q1},${r1}`) || null;
 // edges drawn as a vertical step in the terrain: cliffs (explicit or automatic), and stone stairs (their flight stands against the face)
-const VERTICAL_SEGS = new Set(['cliff', 'escalier']);
+const VERTICAL_SEGS = new Set(['cliff', 'cascade', 'escalier']);
 const isVerticalEdge = (q1, r1, q2, r2) => VERTICAL_SEGS.has(getRuleSegType(q1, r1, q2, r2));
 
 await setProgress(12, 'Processing hex grid...');
@@ -352,6 +352,23 @@ const waterCornerHex = new Map();
     adj.get(ka).push({ i, k: kb });
     adj.get(kb).push({ i, k: ka });
   });
+  // a stream cut by one cliff or waterfall edge is joined over the drop and falls as a cascade
+  const ends = [...adj].filter(([k, nb]) => nb.length === 1 && !waterCornerHex.has(k)).map(([k]) => k);
+  const joined = new Set();
+  for (let i = 0; i < ends.length; i++) for (let j = i + 1; j < ends.length; j++) {
+    if (joined.has(ends[i]) || joined.has(ends[j])) continue;
+    const A = pt.get(ends[i]), B = pt.get(ends[j]);
+    const l = Math.hypot(B.x - A.x, B.z - A.z);
+    if (Math.abs(l - HEX_SIZE) > 0.05) continue;
+    const mx = (A.x + B.x) / 2, mz = (A.z + B.z) / 2, px = -(B.z - A.z) / l * 0.3, pz = (B.x - A.x) / l * 0.3;
+    const h1 = worldToHex(mx + px, mz + pz), h2 = worldToHex(mx - px, mz - pz);
+    const t = h1 && h2 ? getRuleSegType(h1.q, h1.r, h2.q, h2.r) : null;
+    if (t !== 'cliff' && t !== 'cascade') continue;
+    const id = `fall${i}_${j}`;
+    adj.get(ends[i]).push({ i: id, k: ends[j] });
+    adj.get(ends[j]).push({ i: id, k: ends[i] });
+    joined.add(ends[i]); joined.add(ends[j]);
+  }
   const used = new Set();
   const walk = (start, first) => {
     const keys = [start];
@@ -448,13 +465,16 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
       attribute vec3 terrainBlendIds;
       attribute vec3 terrainBlendWeights;
+      attribute float rockZone;
       varying vec3 vBlendIds;
       varying vec3 vBlendWeights;
+      varying float vRockZone;
       varying vec3 vWN;`);
     shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
       vWN = normalize( mat3( modelMatrix ) * objectNormal );
       vBlendIds = terrainBlendIds;
-      vBlendWeights = terrainBlendWeights;`);
+      vBlendWeights = terrainBlendWeights;
+      vRockZone = rockZone;`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `${defs}#include <common>
       uniform sampler2D uTex0, uTex1, uTex2, uTex3, uTex4, uTex5;
       uniform float uGrid;
@@ -467,6 +487,7 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
       vec2 gRelief = vec2( 0.0 );
       varying vec3 vBlendIds;
       varying vec3 vBlendWeights;
+      varying float vRockZone;
       varying vec3 vWN;
       vec3 tSample( int idx, vec2 uv ) {
         if ( idx <= 0 ) return texture2D( uTex0, uv ).rgb;
@@ -558,6 +579,10 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
         float along = dot( vPWorld.xz, vec2( 0.83, 0.57 ) );
         float strata = texture2D( uNoise, vec2( vPWorld.y * 0.21 + texture2D( uNoise, vec2( along * 0.05, 0.3 ) ).r * 0.12, along * 0.013 ) ).r;
         float steep = smoothstep( 0.34, 0.55, 1.0 - upN );
+        #ifdef GRID
+          // board: rock only along the rule's cliffs and waterfalls, other slopes stay grass
+          steep *= vRockZone;
+        #endif
         if ( steep > 0.001 ) {
           vec3 rt0 = rockTriplanar( vPWorld, rN );
           vec3 rock = mix( vec3( dot( rt0, vec3( 0.3, 0.55, 0.15 ) ) ), rt0, 0.45 ) * vec3( 1.2, 0.96, 0.7 ) * 0.95;
@@ -576,7 +601,7 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
         float cliffK = cliffMeshK;
         #ifdef GRID
           // organic ground: its steep rock slopes (the cliffs) get the same rock face look as the built faces
-          cliffK = max( cliffK, smoothstep( 0.42, 0.6, 1.0 - upN ) );
+          cliffK = max( cliffK, smoothstep( 0.42, 0.6, 1.0 - upN ) * vRockZone );
         #endif
         if ( cliffK > 0.001 ) {
           vec3 rt = rockTriplanar( vPWorld, wN );
@@ -650,6 +675,8 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
 
 // --- Unified board terrain mesh with inner-ring height transitions ---
 let boardGeo, boardMesh;
+// per board vertex: 1 near a rule cliff or waterfall, where the ground may show rock faces, 0 elsewhere (grass slopes)
+let boardRockZone = null;
 const cornerHeights = new Map();
 {
   const positions = [];
@@ -1033,6 +1060,32 @@ const cornerHeights = new Map();
       return [x + dx * f, z + dz * f];
     };
     const baseAt = (x, z, fallback) => bilC(hB, cB, SF, GWF, GHF, x, z, fallback);
+    // rock only along the rule's cliff and waterfall edges, measured where the warp reads the rule heights
+    const rockEdges = new Map();
+    for (const [segKey, type] of ruleSegSet) {
+      if (type !== 'cliff' && type !== 'cascade') continue;
+      const sg = parseSeg(segKey);
+      const ec = edgeCorners(sg.q1, sg.r1, sg.q2, sg.r2);
+      if (!ec) continue;
+      for (const k of [`${sg.q1},${sg.r1}`, `${sg.q2},${sg.r2}`]) {
+        if (!rockEdges.has(k)) rockEdges.set(k, []);
+        rockEdges.get(k).push(ec);
+      }
+    }
+    const rockZoneAt = (x, z) => {
+      const [qx, qz] = warped(x, z);
+      const h = worldToHex(qx, qz);
+      let best = Infinity;
+      for (const [dq, dr] of [[0, 0], ...HEX_DIRS]) {
+        const list = rockEdges.get(`${h.q + dq},${h.r + dr}`);
+        if (list) for (const [a, b] of list) {
+          const vx = b.x - a.x, vz = b.z - a.z;
+          const t = Math.max(0, Math.min(1, ((qx - a.x) * vx + (qz - a.z) * vz) / (vx * vx + vz * vz)));
+          best = Math.min(best, Math.hypot(qx - a.x - vx * t, qz - a.z - vz * t));
+        }
+      }
+      return 1 - ss(0.3 * HEX_SIZE, 0.55 * HEX_SIZE, best);
+    };
     // fine field of warped base heights; a cliff (any height, a rule cliff can be a single level) is a jump between two
     // neighbouring cells, where open slopes rise a few hundredths per cell
     const hW = new Float32Array(GWF * GHF), cF = new Uint8Array(GWF * GHF);
@@ -1083,7 +1136,8 @@ const cornerHeights = new Map();
       let h = hF[g] + (hS[g] - hF[g]) * f;
       if (f > 0 && i > 0 && j > 0 && i < GWF - 1 && j < GHF - 1) {
         const gx = (hS[g + 1] - hS[g - 1]) / (2 * SF), gz = (hS[g + GWF] - hS[g - GWF]) / (2 * SF);
-        const rock = ss(1.4, 3.0, Math.hypot(gx, gz)) * f;
+        let rock = ss(1.4, 3.0, Math.hypot(gx, gz)) * f;
+        if (rock > 0) rock *= rockZoneAt(x, z);
         if (rock > 0) {
           const ledge = nRock(h * 3.5, (x * 0.83 + z * 0.57) * 0.4);
           h += rock * (0.05 * nRock(x * 3.1, z * 3.1) + 0.025 * nRock(x * 7.3 + 5, z * 7.3 - 3) + 0.03 * Math.max(0, ledge));
@@ -1150,9 +1204,11 @@ const cornerHeights = new Map();
     const N = positions.length / 3;
     const y = new Float32Array(N);
     for (let i = 0; i < N; i++) y[i] = positions[i * 3 + 1];
+    boardRockZone = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       if (pinOut[i]) continue;
       const x = positions[i * 3], z = positions[i * 3 + 2];
+      boardRockZone[i] = rockZoneAt(x, z);
       const w = freeAt(x, z);
       // both copies of a former cliff vertex read the same base value, so the step closes into one slope
       const base = baseAt(x, z, y[i]);
@@ -1180,7 +1236,7 @@ const cornerHeights = new Map();
         for (let i = 1; i < chain.length; i++) ctrl.push({ x: (chain[i - 1].x + chain[i].x) / 2, z: (chain[i - 1].z + chain[i].z) / 2 });
         ctrl.push(chain[chain.length - 1]);
         const wA = waterCornerHex.get(chain[0].k), wB = waterCornerHex.get(chain[chain.length - 1].k);
-        const bankAt = (p) => bilC(bH, wC, S, GW, GH, p.x, p.z, 0);
+        const bankAt = (p) => finalAt(p.x, p.z, bilC(bH, wC, S, GW, GH, p.x, p.z, 0));
         let toWater = !!(wA || wB);
         // downstream end: the one at a river, else the lower one
         if ((wA && !wB) || (!wA && !wB && bankAt(ctrl[0]) < bankAt(ctrl[ctrl.length - 1]))) ctrl.reverse();
@@ -1205,8 +1261,19 @@ const cornerHeights = new Map();
         const pts = curve.getSpacedPoints(n).map((v, i) => ({ x: v.x, z: v.z, s: len * i / n, w: 0.72 + 0.28 * nWd(len * i / n * 0.45, seed) + 0.12 * nWd(len * i / n * 1.7, seed + 5) }));
         for (const p of pts) p.bed = bankAt(p) - STREAM_DEPTH;
         // smooth the bed along the course, then never let it rise downstream
-        for (let pass = 0; pass < 3; pass++) for (let i = 1; i < pts.length - 1; i++) pts[i].bed = (pts[i - 1].bed + pts[i].bed * 2 + pts[i + 1].bed) / 4;
+        // a drop down a cliff is not smoothed: it stays where the rock face is
+        for (let pass = 0; pass < 3; pass++) for (let i = 1; i < pts.length - 1; i++) {
+          const a = pts[i - 1].bed, b = pts[i].bed, c = pts[i + 1].bed;
+          if (Math.abs(a - b) < 0.06 && Math.abs(c - b) < 0.06) pts[i].bed = (a + b * 2 + c) / 4;
+        }
         for (let i = 1; i < pts.length; i++) pts[i].bed = Math.min(pts[i].bed, pts[i - 1].bed);
+        // never below the water plane (it would fill the carved channel into a pond), except down into a river mouth
+        for (const p of pts) p.bed = Math.max(p.bed, WATER_LEVEL + 0.01);
+        for (let i = 0; i < pts.length; i++) {
+          const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+          const slope = (a.bed - b.bed) / Math.max(1e-3, b.s - a.s);
+          pts[i].steep = ss(0.35, 1.0, slope);
+        }
         if (mouth) {
           const endBed = RIVERBED_HEIGHT;
           const k0 = Math.max(0, pts.length - Math.ceil(0.9 / SP));
@@ -1224,7 +1291,9 @@ const cornerHeights = new Map();
         if (!hash.has(k)) hash.set(k, []);
         hash.get(k).push(p);
       }
-      const R0 = 0.17, R1 = 0.68;
+      // the bank opens wider where there is more ground to cut (a stream along a hillside): a slope, not a wall
+      const R0 = 0.12, R1 = 0.45, R1_MAX = 1.0;
+      const bankR1 = (above) => Math.min(R1_MAX, R1 + Math.max(0, above - STREAM_DEPTH) * 1.5);
       for (let i = 0; i < N; i++) {
         if (pinOut[i]) continue;
         const x = positions[i * 3], z = positions[i * 3 + 2];
@@ -1235,8 +1304,9 @@ const cornerHeights = new Map();
           if (!list) continue;
           for (const p of list) { const d = Math.hypot(p.x - x, p.z - z) / p.w; if (d < best) { best = d; bed = p.bed; } }
         }
-        if (best >= R1) continue;
-        const t = ss(R0, R1, best);
+        const r1 = bankR1(y[i] - bed);
+        if (best >= r1) continue;
+        const t = ss(R0, r1, best);
         y[i] = Math.min(y[i], bed + (y[i] - bed) * t);
         // gravel bed (grey-brown, seen through the water), wet darker mud on the banks
         const bedK = 1 - ss(0.12, 0.3, best), wet = 1 - ss(0.2, 0.5, best);
@@ -1252,6 +1322,7 @@ const cornerHeights = new Map();
   boardGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   boardGeo.setAttribute('terrainBlendIds', new THREE.Float32BufferAttribute(tBlendIds, 3));
   boardGeo.setAttribute('terrainBlendWeights', new THREE.Float32BufferAttribute(tBlendWeights, 3));
+  boardGeo.setAttribute('rockZone', new THREE.Float32BufferAttribute(boardRockZone, 1));
   boardGeo.setIndex(indices);
   boardGeo.computeVertexNormals();
   {
@@ -1296,6 +1367,7 @@ const cornerHeights = new Map();
     const w = new Float32Array(nV * 3);
     for (let i = 0; i < nV; i++) { w[i * 3] = 1; w[i * 3 + 2] = -1; }
     cg.setAttribute('terrainBlendWeights', new THREE.BufferAttribute(w, 3));
+    cg.setAttribute('rockZone', new THREE.Float32BufferAttribute(new Float32Array(nV).fill(1), 1));
     cg.setIndex(cliffIdx);
     cg.computeVertexNormals();
     // weld normals of vertices at the same place (face borders, corners between faces): rounded shading at the corners
@@ -1390,19 +1462,35 @@ const channels = [];
     for (const g of group) { const p = hexToWorld(g.q, g.r); sx += p.x; sz += p.z; }
     sx /= group.length; sz /= group.length;
     const [, dx, dz] = [[sx - bx0, -1, 0], [bx1 - sx, 1, 0], [sz - bz0, 0, -1], [bz1 - sz, 0, 1]].sort((a, b) => a[0] - b[0])[0];
-    const n = makeNoise2D(seed++);
-    const pts = [[sx - dx * 2, sz - dz * 2]];
-    let x = sx, z = sz;
+    // the river leaves the board the way it was flowing (from the river hexes just inside), then bends outwards
+    let ix = 0, iz = 0, ni = 0;
+    for (const g of group) for (const [dq, dr] of HEX_DIRS) {
+      const nb = allHexes.get(`${g.q + dq},${g.r + dr}`);
+      if (nb && nb.terrain === 'river' && !edgeSet.has(keyOf(nb))) { const p = hexToWorld(nb.q, nb.r); ix += p.x; iz += p.z; ni++; }
+    }
     const base = Math.atan2(dz, dx);
-    for (let k = 0; k < 110; k++) {
-      const ang = base + n(k * 0.06, 0.37) * 0.85 * smoothstep(0, 6, k);
-      x += Math.cos(ang) * 3; z += Math.sin(ang) * 3;
+    let off = 0;
+    if (ni) {
+      const fl = Math.atan2(sz - iz / ni, sx - ix / ni) - base;
+      off = Math.max(-0.9, Math.min(0.9, Math.atan2(Math.sin(fl), Math.cos(fl))));
+    }
+    // same width as on the board: the group's extent across the way out
+    let lo = Infinity, hi = -Infinity;
+    for (const g of group) { const p = hexToWorld(g.q, g.r); const t = -(p.x - sx) * dz + (p.z - sz) * dx; lo = Math.min(lo, t); hi = Math.max(hi, t); }
+    const w0 = (hi - lo + sqrt3 * HEX_SIZE) * 0.42;
+    const n = makeNoise2D(seed++);
+    const STEP = 1.5;
+    const pts = [[sx - Math.cos(base + off) * 2, sz - Math.sin(base + off) * 2]];
+    let x = sx, z = sz;
+    for (let k = 0; k < 220; k++) {
+      const ang = base + off * Math.exp(-k / 6) + n(k * 0.03, 0.37) * 0.85 * smoothstep(0, 4, k);
+      x += Math.cos(ang) * STEP; z += Math.sin(ang) * STEP;
       pts.push([x, z]);
     }
     const segs = [];
     for (let k = 0; k < pts.length - 1; k++) {
       const [ax, az] = pts[k], [bx, bz] = pts[k + 1];
-      segs.push({ ax, az, bx, bz, w0: 0.9 + k * 0.03, w1: 0.9 + (k + 1) * 0.03 });
+      segs.push({ ax, az, bx, bz, w0: w0 + k * 0.015, w1: w0 + (k + 1) * 0.015 });
     }
     const chunks = [];
     for (let k = 0; k < segs.length; k += 10) {
@@ -1446,7 +1534,7 @@ function nominalHeight(x, z) {
   const h = allHexes.get(`${rq},${rr}`);
   return h ? h.height * HEX_HEIGHT_STEP : NaN;
 }
-function edgeHeight(x, z) {
+function edgeHeight(x, z, d) {
   const clampX = (v) => Math.min(bx1 - 1.1, Math.max(bx0 + 1.1, v));
   const clampZ = (v) => Math.min(bz1 - 1.1, Math.max(bz0 + 1.1, v));
   const cx = clampX(x), cz = clampZ(z);
@@ -1456,15 +1544,20 @@ function edgeHeight(x, z) {
     const h = nominalHeight(alongX ? clampX(cx + k * 0.9) : cx, alongX ? cz : clampZ(cz + k * 0.9));
     if (!Number.isNaN(h)) { sum += h; n++; }
   }
-  return n ? sum / n : 1;
+  const avg = n ? sum / n : 1;
+  // the board's ground right at its edge (further in, it could be the other side of a cliff)
+  const ex = Math.min(bx1 - 0.25, Math.max(bx0 + 0.25, x)), ez = Math.min(bz1 - 0.25, Math.max(bz0 + 0.25, z));
+  let local = boardHeight(ex, ez);
+  if (Number.isNaN(local)) local = boardHeight(cx, cz);
+  return Number.isNaN(local) ? avg : lerp(local, avg, smoothstep(0, 10, d));
 }
 function forestMask(x, z) {
   return fbm2(nForest, x * 0.04, z * 0.04, 3) + fbm2(nForest, x * 0.15 + 50, z * 0.15, 2) * 0.25;
 }
-function surroundHeight(x, z) {
+function surroundBase(x, z) {
   const dx = Math.max(0, bx0 - x, x - bx1), dz = Math.max(0, bz0 - z, z - bz1);
   const d = Math.max(0.4, Math.hypot(dx, dz));
-  const edge = edgeHeight(x, z);
+  const edge = edgeHeight(x, z, d);
   const wx = x + fbm2(nWarp, x * 0.008, z * 0.008, 3) * 30;
   const wz = z + fbm2(nWarp, x * 0.008 + 17.3, z * 0.008 - 9.1, 3) * 30;
   const hills = fbm2(nHill, wx * 0.028, wz * 0.028, 4);
@@ -1480,13 +1573,69 @@ function surroundHeight(x, z) {
     + Math.pow(t2, 1.5) * (mtn + hills * 8 + 4) * (0.2 + 0.8 * valley)
     + det * 0.22 * t1;
   if (riv) {
-    const s = smoothstep(riv.w * 0.5, riv.w + 2.2 + d * 0.015, riv.dist);
-    h = lerp(RIVERBED_HEIGHT - 0.25, h, s);
+    const s = smoothstep(riv.w * 0.55, riv.w * 1.25 + 0.6 + d * 0.015, riv.dist);
+    h = lerp(RIVERBED_HEIGHT - 0.25 * smoothstep(2, 25, d), h, s);
   }
   return h;
 }
 
-const SUR = { half: 380, n: 400, a: 0.25 };
+// streams that reach the board edge run on into the surroundings in a small channel: their course is extended
+// (downstream away from the board, or upstream from a spring further out) and the ground is carved along it
+// (the surroundings mesh is coarser than the board: a wider carved core so the water is not covered between vertices)
+const STREAM_OUT = { step: 0.3, length: 26, depth: STREAM_DEPTH, r0: 0.3, r1: 0.8, r1Max: 1.4, maxRise: 0.03 };
+const outStreamPts = [];
+{
+  const nOut = makeNoise2D(717);
+  const atEdge = (p, r = 0.6) => {
+    for (let a = 0; a < 6; a++) if (Number.isNaN(nominalHeight(p.x + Math.cos(a * Math.PI / 3) * r, p.z + Math.sin(a * Math.PI / 3) * r))) return true;
+    return false;
+  };
+  for (const c of streamCourses) {
+    if (c.pts.length < 2) continue;
+    for (const downstream of [true, false]) {
+      if (downstream && c.toWater) continue;
+      const P = c.pts;
+      const e = downstream ? P[P.length - 1] : P[0];
+      if (!atEdge(e)) continue;
+      const [, ox, oz] = [[e.x - bx0, -1, 0], [bx1 - e.x, 1, 0], [e.z - bz0, 0, -1], [bz1 - e.z, 0, 1]].sort((a, b) => a[0] - b[0])[0];
+      const b = downstream ? P[P.length - 2] : P[1];
+      const out = Math.atan2(oz, ox), along = Math.atan2(e.z - b.z, e.x - b.x) - out;
+      const dirOff = Math.atan2(Math.sin(along), Math.cos(along));
+      const ext = [];
+      let x = e.x, z = e.z, bed = e.bed;
+      const n = Math.round(STREAM_OUT.length / STREAM_OUT.step);
+      for (let k = 1; k <= n; k++) {
+        const ang = out + Math.max(-1, Math.min(1, dirOff)) * Math.exp(-k / 8) + 0.7 * nOut(k * 0.03 + e.x * 0.1, e.z * 0.1);
+        x += Math.cos(ang) * STREAM_OUT.step; z += Math.sin(ang) * STREAM_OUT.step;
+        const ground = surroundBase(x, z) - STREAM_OUT.depth;
+        bed = downstream ? Math.min(bed, ground) : Math.max(bed, Math.min(ground, bed + STREAM_OUT.maxRise));
+        bed = Math.max(bed, WATER_LEVEL + 0.01);
+        ext.push({ x, z, bed, w: e.w, s: 0 });
+      }
+      if (downstream) { c.pts = P.concat(ext); c.openEnd = true; }
+      else c.pts = ext.reverse().concat(P);
+      for (const p of ext) outStreamPts.push(p);
+    }
+    let s = 0;
+    for (let i = 0; i < c.pts.length; i++) { if (i) s += Math.hypot(c.pts[i].x - c.pts[i - 1].x, c.pts[i].z - c.pts[i - 1].z); c.pts[i].s = s; }
+    c.len = s;
+    // the part of the course along the board edge also carves the surroundings next to it
+    for (const p of c.pts) if (!outStreamPts.includes(p) && atEdge(p, 1.2)) outStreamPts.push(p);
+  }
+}
+const outStreamBox = outStreamPts.reduce((b, p) => [Math.min(b[0], p.x), Math.max(b[1], p.x), Math.min(b[2], p.z), Math.max(b[3], p.z)], [Infinity, -Infinity, Infinity, -Infinity]);
+function surroundHeight(x, z) {
+  let h = surroundBase(x, z);
+  if (x < outStreamBox[0] - 2 || x > outStreamBox[1] + 2 || z < outStreamBox[2] - 2 || z > outStreamBox[3] + 2) return h;
+  for (const p of outStreamPts) {
+    const d = Math.hypot(p.x - x, p.z - z) / p.w;
+    const r1 = Math.min(STREAM_OUT.r1Max, STREAM_OUT.r1 + Math.max(0, h - p.bed - STREAM_OUT.depth) * 1.5);
+    if (d < r1) h = Math.min(h, p.bed + (h - p.bed) * smoothstep(STREAM_OUT.r0, r1, d));
+  }
+  return h;
+}
+
+const SUR = { half: 380, n: 500, a: 0.15 };
 const SN = SUR.n + 1;
 const sAxis = new Float32Array(SN);
 for (let i = 0; i < SN; i++) { const u = i / SUR.n * 2 - 1; sAxis[i] = SUR.half * (SUR.a * u + (1 - SUR.a) * u * u * u); }
@@ -1513,7 +1662,12 @@ let surGeo;
   for (let j = 0; j < SUR.n; j++) {
     for (let i = 0; i < SUR.n; i++) {
       const a = j * SN + i, b = a + 1, c = a + SN, d = c + 1;
-      if (covered[a] && covered[b] && covered[c] && covered[d]) continue;
+      // a quad is left to the board only when the board really covers it (its jagged hex outline can cut a corner)
+      if (covered[a] && covered[b] && covered[c] && covered[d]) {
+        const xa = pos[a * 3], za = pos[a * 3 + 2], xd = pos[d * 3], zd = pos[d * 3 + 2];
+        const inside = (u, v) => !Number.isNaN(boardHeight(xa + (xd - xa) * u, za + (zd - za) * v));
+        if (inside(0.5, 0.5) && inside(0.5, 0) && inside(0, 0.5) && inside(1, 0.5) && inside(0.5, 1)) continue;
+      }
       idx.push(a, c, b, b, c, d);
     }
   }
@@ -1528,7 +1682,9 @@ let surGeo;
     const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
     const ny = nor[k * 3 + 1];
     const fm = smoothstep(0.05, 0.3, forestMask(x, z)) * (1 - smoothstep(16, 26, y));
-    const rock = Math.min(1, smoothstep(14, 30, y) + smoothstep(0.82, 0.6, ny) * 0.7);
+    const riv = riverInfo(x, z);
+    const bed = riv ? 1 - smoothstep(riv.w * 0.7, riv.w * 1.15, riv.dist) : 0;
+    const rock = Math.min(1, smoothstep(14, 30, y) + smoothstep(0.82, 0.6, ny) * 0.7 + bed);
     const tone = fbm2(nDet, x * 0.02, z * 0.02, 2) * 0.5 + 0.5;
     c.copy(grassA).lerp(grassB, tone).lerp(alpine, smoothstep(6, 20, y));
     col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
@@ -1777,8 +1933,20 @@ waterMats.push(waterMat);
 {
   // one strip per course along its curve: flow coordinate (arc length, downstream) for the current, narrower at the
   // spring, fading out where it runs into a river
-  const pos = [], edge = [], flow = [], fade = [], idx = [];
-  const W = 0.27, RISE = 0.19;
+  const pos = [], edge = [], flow = [], fade = [], steep = [], idx = [];
+  const W = 0.27, RISE = 0.12;
+  // round pool (edge = 1 on the rim, where the foam is)
+  const pool = (x, y, z, r) => {
+    const base = pos.length / 3;
+    pos.push(x, y, z); edge.push(0); flow.push(0); fade.push(1); steep.push(0);
+    for (let i = 0; i < 16; i++) {
+      const a = i / 16 * Math.PI * 2;
+      pos.push(x + Math.cos(a) * r, y, z + Math.sin(a) * r);
+      edge.push(1); flow.push(0); fade.push(1); steep.push(0);
+    }
+    for (let i = 0; i < 16; i++) idx.push(base, base + 1 + ((i + 1) % 16), base + 1 + i);
+  };
+  const plungePools = [];
   for (const c of streamCourses) {
     const P = c.pts;
     const base = pos.length / 3;
@@ -1787,12 +1955,19 @@ waterMats.push(waterMat);
       let tx = b.x - a.x, tz = b.z - a.z;
       const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
       const w = W * P[i].w * (c.toWater ? 1 : 0.45 + 0.55 * Math.min(1, P[i].s / 0.8)) * (0.9 + 0.2 * Math.min(1, P[i].s / Math.max(1, c.len)));
-      const yy = Math.max(P[i].bed + RISE, c.toWater && P[i].s > c.len - 0.6 ? WATER_LEVEL : -Infinity);
+      // the surface never stands above the lower bank (on a hillside the ribbon would show its underside)
+      const lowBank = Math.min(groundHeight(P[i].x - tz * w * 1.15, P[i].z + tx * w * 1.15), groundHeight(P[i].x + tz * w * 1.15, P[i].z - tx * w * 1.15));
+      const surf = Math.max(P[i].bed + 0.04, Math.min(P[i].bed + RISE, lowBank - 0.025));
+      const yy = Math.max(surf, c.toWater && P[i].s > c.len - 0.6 ? WATER_LEVEL : -Infinity);
+      // a plunge pool where a cascade lands
+      if (i > 0 && (P[i - 1].steep || 0) > 0.3 && (P[i].steep || 0) <= 0.3) plungePools.push({ x: P[i].x, y: yy - 0.003, z: P[i].z, r: w * 1.6 });
       pos.push(P[i].x - tz * w, yy, P[i].z + tx * w, P[i].x + tz * w, yy, P[i].z - tx * w);
       edge.push(1, -1);
       flow.push(P[i].s, P[i].s);
-      const f = c.toWater ? 1 - Math.min(1, Math.max(0, (P[i].s - (c.len - 0.45)) / 0.4)) : Math.min(1, P[i].s / 0.25);
+      let f = c.toWater ? 1 - Math.min(1, Math.max(0, (P[i].s - (c.len - 0.45)) / 0.4)) : Math.min(1, P[i].s / 0.25);
+      if (c.openEnd) f *= Math.min(1, (c.len - P[i].s) / 4);
       fade.push(f, f);
+      steep.push(P[i].steep || 0, P[i].steep || 0);
       if (i > 0) { const k = base + (i - 1) * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
     }
   }
@@ -1800,22 +1975,16 @@ waterMats.push(waterMat);
   for (const j of streamJunctions) {
     let yj = Infinity;
     for (const c of streamCourses) for (const p of c.pts) if (Math.hypot(p.x - j.x, p.z - j.z) < 0.05) yj = Math.min(yj, p.bed + RISE);
-    if (!Number.isFinite(yj)) continue;
-    const base = pos.length / 3;
-    pos.push(j.x, yj - 0.002, j.z); edge.push(0); flow.push(0); fade.push(1);
-    for (let i = 0; i < 12; i++) {
-      const a = i / 12 * Math.PI * 2;
-      pos.push(j.x + Math.cos(a) * W * 1.1, yj - 0.002, j.z + Math.sin(a) * W * 1.1);
-      edge.push(1); flow.push(0); fade.push(1);
-    }
-    for (let i = 0; i < 12; i++) idx.push(base, base + 1 + ((i + 1) % 12), base + 1 + i);
+    if (Number.isFinite(yj)) pool(j.x, yj - 0.002, j.z, W * 1.1);
   }
+  for (const p of plungePools) pool(p.x, p.y, p.z, p.r);
   if (pos.length) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('edge', new THREE.Float32BufferAttribute(edge, 1));
     g.setAttribute('aFlow', new THREE.Float32BufferAttribute(flow, 1));
     g.setAttribute('aFade', new THREE.Float32BufferAttribute(fade, 1));
+    g.setAttribute('aSteep', new THREE.Float32BufferAttribute(steep, 1));
     g.setIndex(idx);
     const ribbonMat = createWaterMaterial({ ...waterArgs, ribbon: true });
     const ribbons = new THREE.Mesh(g, ribbonMat);
@@ -2119,9 +2288,10 @@ vegGroup.add(VEG.instanced(VEG.makeRockGeometry(8, 'slab'), rockMat, slabs, { ca
       const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
       for (let n = 0; n < 6; n++) {
         // gravel in the bed, stones on the banks, now and then a boulder in the water or on the bank
-        const r = prng();
-        const kind = r < 0.62 ? 'bed' : r < 0.94 ? 'bank' : 'boulder';
-        const off = (prng() < 0.5 ? -1 : 1) * (kind === 'bed' ? prng() * 0.26 : kind === 'bank' ? 0.22 + prng() * 0.26 : 0.05 + prng() * 0.35) * P[i].w;
+        // down a cascade: no gravel in the falling water, big rocks along its sides
+        const r = prng(), fall = (P[i].steep || 0) > 0.3;
+        const kind = fall ? (r < 0.45 ? 'boulder' : 'bank') : r < 0.62 ? 'bed' : r < 0.94 ? 'bank' : 'boulder';
+        const off = (prng() < 0.5 ? -1 : 1) * (kind === 'bed' ? prng() * 0.26 : kind === 'bank' ? 0.22 + prng() * 0.26 : fall ? 0.32 + prng() * 0.2 : 0.05 + prng() * 0.35) * P[i].w;
         const x = P[i].x - tz * off + (prng() - 0.5) * 0.06, z = P[i].z + tx * off + (prng() - 0.5) * 0.06;
         const sc = kind === 'bed' ? 0.025 + prng() * prng() * 0.07 : kind === 'bank' ? 0.05 + prng() * prng() * 0.16 : 0.15 + prng() * 0.2;
         const g = 0.75 + prng() * 0.3;

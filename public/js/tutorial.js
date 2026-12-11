@@ -57,7 +57,7 @@
     },
     {
       id: 'select', title: 'Sélectionner une unité',
-      text: () => `Cliquez sur vos <b>Soldats</b> ${at(unitOf('soldats'))}, sur la carte ou dans la liste des unités (à gauche).<br><span class="text-muted">En vue 2D, le bouton <b>Coordonnées</b> des outils (bouton ≡ en haut à droite) les affiche sur chaque case.</span>`,
+      text: () => `Cliquez sur vos <b>Soldats</b> ${at(unitOf('soldats'))}, sur la carte ou dans la liste des unités (à gauche).<br><span class="text-muted">En vue 2D, le bouton <b>Coordonnées</b> (menu ☰ en haut à droite, « Outils et réglages ») les affiche sur chaque case.</span>`,
       highlight: ['#unit-list', '#tool-coords'], hexes: () => [unitOf('soldats')],
       done: (f) => f.selected,
     },
@@ -74,7 +74,7 @@
     },
     {
       id: 'stance', title: 'Les postures',
-      text: () => 'Marche (+1 vitesse), Combat, Charge, Repos, Défenses… Changer coûte <b>2 de vitesse</b> et vaut pour les tours suivants.<br>Sélectionnez une unité qui a encore de la vitesse (vos <b>Archers</b> par exemple) et choisissez une posture dans la rangée de postures de la fiche.',
+      text: () => 'Marche (+1 vitesse), Combat, Charge, Repos, Défenses… Changer coûte <b>2 de vitesse</b> et vaut pour les tours suivants.<br>Sélectionnez une unité qui a encore de la vitesse (vos <b>Archers</b> par exemple) et choisissez une posture dans la barre en bas au centre (touches 1 à 6).',
       highlight: ['#stance-panel'], hexes: () => [unitOf('archer')],
       done: (f) => f.stance,
     },

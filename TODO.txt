@@ -4,13 +4,33 @@
 -------
 
 Nouveau:
--
+- 3D : soldats et bâtiments dans le style des Royaumes combattants (armures laquées, lances ge, chars, remparts en terre damée, toits à avant-toits relevés)
+- 3D : étendards de chaque armée qui flottent au vent (couleur du joueur, caractère du clan)
+- 3D : ambiance « manga » (contour encré léger, étalonnage plus contrasté)
+- 3D : déplacement des soldats en foule dans la formation (Recast / DetourCrowd)
+- IA plus fine (à préciser : ce qui gêne dans son jeu)
+- petits défauts 3D connus : culées de pont parfois au-dessus de la berge, échelles posées en cours de partie contre une pente déformée, petite encoche de berge au raccord fleuve / alentours
+- audit : durée des combats cachés visible (durationMs), posture prévue au-delà de la partie de marche faite ce tour, map_edit envoyé deux fois (révèle la position de l'espion)
 
 Priorité:
 - 
 Question:
+- coûts de déplacement par type d'unité : proposition cavalerie 2,5 en forêt (au lieu de 1,5), chars 3 en forêt, fleuve +1 pour cavalerie et chars, infanterie inchangée — à valider
+- regles.md indique 2 vitesses pour changer de posture, le code en compte 1
 
 -------
+
+FAIT (10/12/2026)
+- 3D : terrain organique, plus calqué sur les cases : tracés des pentes, falaises et berges déformés, falaises rocheuses non verticales, hauteur visible d'un niveau réduite (0,6) ; centres des cases à la hauteur des règles, fleuves toujours en eau
+- 3D : relief des textures, ruisseaux continus qui coulent vers l'aval et se jettent dans les fleuves, cailloux et gros galets dans le lit, éboulis au pied des falaises, toits de chaume
+- 3D : un ruisseau coupé par une falaise ou une cascade est relié par une chute d'eau blanche, avec un bassin au pied et de gros rochers sur les côtés ; son lit suit le sol réellement affiché (plus d'eau qui flotte ou qui s'enfonce dans la roche)
+- 3D : ruisseaux moins profonds, lit plus étroit, berge en pente douce là où le ruisseau longe un flanc de colline ; l'eau ne dépasse jamais la berge la plus basse et ne descend jamais sous la nappe des fleuves (plus de mares)
+- 3D : parois rocheuses seulement le long des falaises et cascades de la règle, les autres pentes restent en herbe ; le segment cascade est une paroi comme la falaise
+- 3D : bords de carte prolongés : le relief du bord se poursuit au-dehors, les fleuves sortent dans leur direction à leur largeur, même profondeur et même fond, les ruisseaux continuent hors de la carte sans coupure au raccord ; trou au raccord des cases du bord bouché ; maillage des alentours plus fin près de la carte
+- 3D : effets de combat (poussière et étincelles à l'impact, débris quand une unité est détruite, aura dorée du général qui motive, poussière derrière la cavalerie et les chars)
+- corrections : une unité prise en embuscade ne frappe plus ; plus de tir sur une unité qui vient de rallier son camp ; mode par équipe : les alliés ne comptent plus comme ennemis (fin de manche, assassin, cavalier léger, capacités de Mou Bu et Ou Ki) ; une marche avec changement de posture continue après le premier tour
+- contrôle visuel automatique : npm run test:visual (serveur local lancé)
+
 
 FAIT (25/11/2026)
 - se tourner ne coûte plus de vitesse (mode classique : possible même sans vitesse restante ; mode simultané : orientation finale gratuite)

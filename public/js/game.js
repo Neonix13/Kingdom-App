@@ -109,6 +109,7 @@ const SEGMENT_EDGE_DIRS = [[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
 const SEGMENT_COLORS_MAP = {
   river:            '#4a90d9',
   cliff:            '#8888aa',
+  cascade:          '#7fd6e8',
   bridge:           '#e8a040',
   passerelle:       '#c8b060',
   barriere:         '#4a8040',
@@ -123,6 +124,7 @@ const SEGMENT_COLORS_MAP = {
 const SEGMENT_DEFS_CLIENT = {
   river:            { name:'Rivière',         vitesse:-1,  vitesse_fixe:null, infranchissable:false, infranchissable_cavalerie:false, attack_cac:-2, attack_tir:0, defense_cac:0, defense_tir:0, puissance_cac:0, puissance_tir:0, special:null },
   cliff:            { name:'Falaise',         vitesse:0,   vitesse_fixe:3,    infranchissable:false, infranchissable_cavalerie:true,  attack_cac:-5, attack_tir:0, defense_cac:0, defense_tir:0, puissance_cac:0, puissance_tir:0, special:'Infranchissable (sauf par une échelle)' },
+  cascade:          { name:'Cascade',         vitesse:0,   vitesse_fixe:null, infranchissable:true,  infranchissable_cavalerie:true,  attack_cac:-5, attack_tir:0, defense_cac:0, defense_tir:0, puissance_cac:0, puissance_tir:0, special:'Infranchissable, aucune échelle possible' },
   bridge:           { name:'Pont',            vitesse:0,   vitesse_fixe:null, infranchissable:false, infranchissable_cavalerie:false, attack_cac:0,  attack_tir:0, defense_cac:2, defense_tir:2, puissance_cac:0, puissance_tir:0, special:null },
   passerelle:       { name:'Passerelle',      vitesse:0,   vitesse_fixe:null, infranchissable:false, infranchissable_cavalerie:false, attack_cac:0,  attack_tir:0, defense_cac:-1, defense_tir:-1, puissance_cac:0, puissance_tir:0, special:'Effondrement 1/4' },
   barriere:         { name:'Barrière',        vitesse:-1,  vitesse_fixe:null, infranchissable:false, infranchissable_cavalerie:false, attack_cac:0,  attack_tir:0, defense_cac:2, defense_tir:2, puissance_cac:0, puissance_tir:0, special:null },
@@ -2760,7 +2762,7 @@ function toggleRules() {
     Un déplacement qui bute sur une unité cachée s'arrête net (plus de vitesse ce tour).</p>
     <h3>Duels de généraux</h3>
     <p>Un général qui attaque un général au corps à corps provoque un duel : ${R.duel.maxRounds} passes, chacun lance D20 + Force ; le plus haut frappe
-    (arme + écart − armure × ${R.duel.armorFactor}). Le vaincu (sauf s'il meurt) perd ${Math.round(R.duel.loserMoraleShock * 100)} % du moral de son armée et reste sonné un tour ;
+    (Puissance + écart − armure × ${R.duel.armorFactor}). Le vaincu (sauf s'il meurt) perd ${Math.round(R.duel.loserMoraleShock * 100)} % du moral de son armée et reste sonné un tour ;
     les unités du vainqueur à ${R.duel.boostRadius} cases gagnent ${Math.round(R.duel.winnerMoraleBoost * 100)} % de moral.</p>
     <p>Une armée qui perd son général est éliminée : ses unités perdent tout leur moral maximum et fuient. Un autre général qui réussit à les motiver les rallie et en prend le contrôle.</p>
     <h3>Objectifs et victoire</h3>
@@ -3693,7 +3695,7 @@ function wsDispatch(event, data) {
       showInitiativeModal(data.rolls, data.turnOrder, data.turn);
       break;
     case 'map_edit': {
-      const SEG = { bridge: 'un pont', passerelle: 'une passerelle', barriere: 'une barrière', chevaux_de_frise: 'des chevaux de frise', echelle: 'une échelle', river: 'la rivière', cliff: 'la falaise' };
+      const SEG = { bridge: 'un pont', passerelle: 'une passerelle', barriere: 'une barrière', chevaux_de_frise: 'des chevaux de frise', echelle: 'une échelle', river: 'la rivière', cliff: 'la falaise', cascade: 'la cascade' };
       let text;
       if (data.kind === 'sabotage') text = `Sabotage : ${SEG[data.from] || 'une infrastructure'} détruit${data.from === 'barriere' || data.from === 'passerelle' || data.from === 'echelle' ? 'e' : ''}.`;
       else if (data.kind === 'bruler') text = 'Une forêt part en fumée.';

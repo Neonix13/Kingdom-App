@@ -206,7 +206,30 @@ body.hud-d #hud-root { display: block; }
 .hud-orders .who span.ok { background: #000; color: #fff; }
 
 body.hud-d #v3-settings, body.hud-d #snd-popup { position: fixed; left: auto; right: 292px; top: 84px; z-index: 395; background: #fff; color: #000; border: 4px solid #000; border-radius: 0; box-shadow: 0 0 0 3px #fff, 0 0 0 6px #000; font-family: var(--hud-body); }
-body.hud-d #v3-settings h4 { color: #000; font: 400 14px var(--hud-display); }
+body.hud-d #v3-settings h4 { color: #000; font: 400 14px var(--hud-display); display: flex; align-items: center; justify-content: space-between; }
+body.hud-d #v3-settings { max-height: calc(100vh - 110px); overflow-y: auto; }
+body.hud-d #v3-settings h4 .v3-close, #v3-settings h4 .v3-close { flex: none; border: 0; background: none; color: inherit; font: 700 20px/1 sans-serif; cursor: pointer; padding: 0 4px; }
+body.hud-d #v3-settings h4 .v3-close:hover { background: none; color: var(--hud-red); }
+body.hud-d #snd-popup::before { content: 'Volume'; display: block; font: 400 14px var(--hud-display); padding-bottom: 6px; margin-bottom: 4px; border-bottom: 3px solid #000; }
+.hud-drawer-close { display: none; }
+body.hud-d.hud-drawer #sidebar-header { position: relative; padding-right: 40px; }
+body.hud-d.hud-drawer .hud-drawer-close { display: block; position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: #fff; font: 700 22px/1 sans-serif; cursor: pointer; padding: 0 4px; }
+body.hud-d.hud-drawer .hud-drawer-close:hover { color: var(--hud-red); }
+/* the tutorial coach shares the top-right corner with the panels: it steps left while one is open, and hides behind a dialog */
+body.hud-d.hud-panel #tuto-coach { right: 380px; }
+body.hud-d.hud-sub #tuto-coach { right: 600px; }
+body.hud-d.hud-modal #tuto-coach { display: none !important; }
+/* keyboard shortcuts help */
+#overlay-keys .hud-keys { position: relative; max-width: 860px; max-height: 84vh; overflow-y: auto; }
+#overlay-keys .hud-keys h2 { margin-top: 0; }
+#overlay-keys .hud-keys-close { position: absolute; top: 8px; right: 12px; border: 0; background: none; color: inherit; font: 700 22px/1 sans-serif; cursor: pointer; }
+#overlay-keys .hud-keys-close:hover { color: var(--hud-red); }
+#overlay-keys .hud-keys-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 6px 28px; }
+#overlay-keys h3 { margin: 10px 0 6px; font-size: 15px; }
+#overlay-keys dl { display: grid; grid-template-columns: max-content 1fr; gap: 5px 12px; margin: 0; align-items: center; }
+#overlay-keys dt { margin: 0; text-align: right; }
+#overlay-keys dd { margin: 0; font-size: 13px; line-height: 1.35; }
+#overlay-keys kbd { display: inline-block; padding: 1px 7px; border: 2px solid currentColor; font: 900 11px var(--hud-body, sans-serif); white-space: nowrap; }
 body.hud-d #v3-settings .hint { color: #333; }
 body.hud-d #v3-settings select, body.hud-d #v3-settings button { background: #fff; color: #000; border: 2px solid #000; border-radius: 0; }
 body.hud-d #v3-settings button:hover { background: #000; color: #fff; }

@@ -55,6 +55,7 @@ Puis on ajoute :
 | Rivière (segment) | +1 |
 | Barrière | +1 |
 | **Falaise** | **infranchissable** (pour tout le monde) |
+| **Cascade** | falaise traversée par un ruisseau : **infranchissable**, et **aucune échelle** ne peut y être posée ; ne bloque pas la vue |
 | **Mur** | **infranchissable** |
 | **Échelle** | coût fixe de **3** (pente ignorée) — infanterie et généraux seulement |
 | **Escalier de pierre** | coût fixe de **2** (pente ignorée) — infanterie et généraux seulement ; monte au chemin de ronde des remparts, franchit une marche de rocher. Ne se sabote pas, ne se construit pas. Combattre à travers : attaquant en bas désavantagé (attaque −3 au corps à corps), défenseur avantagé (défense +2) — valeurs dans `data/balance/segments.json` |
