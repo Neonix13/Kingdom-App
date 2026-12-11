@@ -1,4 +1,4 @@
-/* Battle HUD, style D (ink, white panels, red seals). Active when body.hud-d, in both the 3D and the 2D view (body.hud-2d). */
+/* Battle HUD, style D (ink, white panels, red seals). Active when body.hud-d. */
 :root {
   --hud-red: #D8352A;
   --hud-red-dark: #B8261C;
@@ -397,21 +397,15 @@ body.hud-d.hud-drawer #tab-chat::before { background-image: url("data:image/svg+
 body.hud-d.hud-drawer #tab-chat.active::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='2.2'%3E%3Cpath d='M4 5h16v11H9l-5 4z'/%3E%3C/svg%3E"); }
 body.hud-d.hud-drawer #tab-chat.unread::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23D8352A' stroke-width='2.6'%3E%3Cpath d='M4 5h16v11H9l-5 4z'/%3E%3C/svg%3E"); }
 
-/* ---- 2D view: attack tooltip ---- */
-#hud-tip2d { position: fixed; z-index: 380; pointer-events: none; display: none; max-width: 240px; padding: 7px 9px; background: #fff; color: #000;
-  border: 3px solid #000; box-shadow: 4px 4px 0 #000; font: 700 12px var(--hud-body); }
-#hud-tip2d b { color: var(--hud-red); }
-#hud-tip2d .vs { display: grid; grid-template-columns: 1fr auto 1fr; gap: 2px 8px; margin-top: 4px; }
-#hud-tip2d .vs span:nth-child(3n+2) { color: #555; text-align: center; font-weight: 500; }
-#hud-tip2d .dmg-preview, #v3-tip .dmg-preview { margin-top: 6px; padding-top: 5px; border-top: 2px solid #000; font-size: 12px; }
-#hud-tip2d .dmg-preview small, #v3-tip .dmg-preview small { display: block; font-size: 10px; color: #555; margin-bottom: 2px; }
-#hud-tip2d .dp-row, #v3-tip .dp-row { display: grid; grid-template-columns: 1fr auto auto; gap: 0 6px; align-items: baseline; }
-#hud-tip2d .dp-v, #v3-tip .dp-v { font-weight: 900; color: var(--hud-red); }
-#hud-tip2d .dp-counter .dp-v, #v3-tip .dp-counter .dp-v { color: #2a5bd8; }
-#hud-tip2d .dp-r, #v3-tip .dp-r { color: #666; font-size: 11px; }
-#hud-tip2d .dp-odds, #v3-tip .dp-odds { margin-top: 3px; font-weight: 700; }
-#hud-tip2d .dp-wait, #v3-tip .dp-wait { color: #777; font-style: italic; }
-#hud-tip2d .note { margin-top: 4px; font-size: 11px; color: var(--hud-red); }
+/* ---- attack tooltip (3D view) ---- */
+#v3-tip .dmg-preview { margin-top: 6px; padding-top: 5px; border-top: 2px solid #000; font-size: 12px; }
+#v3-tip .dmg-preview small { display: block; font-size: 10px; color: #555; margin-bottom: 2px; }
+#v3-tip .dp-row { display: grid; grid-template-columns: 1fr auto auto; gap: 0 6px; align-items: baseline; }
+#v3-tip .dp-v { font-weight: 900; color: var(--hud-red); }
+#v3-tip .dp-counter .dp-v { color: #2a5bd8; }
+#v3-tip .dp-r { color: #666; font-size: 11px; }
+#v3-tip .dp-odds { margin-top: 3px; font-weight: 700; }
+#v3-tip .dp-wait { color: #777; font-style: italic; }
 
 /* ---- end of battle ---- */
 @keyframes go-in { from { transform: scale(.9) rotate(-1deg); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -487,7 +481,7 @@ body.hud-gameover-on #hud-splash { display: none !important; }
 .hud-card .stances .st-btn > span { gap: 5px; }
 .hud-card .stances .st-btn .st-chip { width: 22px; height: 22px; font-size: 14px; }
 .hud-card .stances .st-btn.on { box-shadow: 0 0 0 3px var(--hud-red); }
-#v3-tip .st-chip, #hud-tip2d .st-chip { width: 16px; height: 16px; font-size: 11px; border-width: 1.5px; }
+#v3-tip .st-chip { width: 16px; height: 16px; font-size: 11px; border-width: 1.5px; }
 #hud-splash .sp-st { display: flex; align-items: center; gap: 5px; margin-top: 3px; font: 700 11px var(--hud-body); color: #fff; }
 #hud-splash .sp-st .st-chip { border-color: #fff; }
 
@@ -525,17 +519,8 @@ body.hud-d #toolbar .tb-ic { flex: none; }
 body.hud-d #toolbar .tb-row small, body.hud-d #toolbar .tb-row kbd { font: 900 10px var(--hud-body); border: 1.5px solid currentColor; padding: 1px 4px; line-height: 1; }
 body.hud-d #toolbar .tb-caret { flex: none; transition: transform .15s; }
 body.hud-d #toolbar #tool-grid-group.active .tb-caret { transform: rotate(180deg); }
-body.hud-d #toolbar .tb-sub { display: none; flex-direction: column; gap: 8px; padding: 8px 10px 10px; border: 2px solid #000; border-top: 0; margin-top: -4px; background: #f7f5f0; }
-body.hud-d #toolbar .tb-sub.visible { display: flex; }
-body.hud-d #toolbar .tb-sub label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 700 12px var(--hud-body); color: #000; }
-body.hud-d #toolbar .tb-sub input[type=range] { width: 120px; accent-color: var(--hud-red); }
-body.hud-d #toolbar .tb-swatches { display: flex; gap: 6px; }
-body.hud-d #toolbar .grid-color-swatch { width: 24px; height: 24px; border: 2px solid #000; border-radius: 0; padding: 0; cursor: pointer; }
-body.hud-d #toolbar .grid-color-swatch.active { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--hud-red); }
 body.hud-d #toolbar .tb-row.muted .snd-waves, body.hud-d #toolbar .tb-row:not(.muted) .snd-mute { display: none; }
 body.hud-d #toolbar .tb-legacy { display: none !important; }
-body.hud-d.hud-2d #toolbar #tb-cam { display: none; }
-body.hud-d:not(.hud-2d) #toolbar #tool-weakness, body.hud-d:not(.hud-2d) #toolbar #tool-coords, body.hud-d:not(.hud-2d) #toolbar #tool-grid-group, body.hud-d:not(.hud-2d) #toolbar #grid-submenu { display: none; }
 body.hud-d #toolbar .tuto-highlight { outline: 3px solid var(--hud-red); outline-offset: 2px; animation: hud-tuto 1.2s ease-in-out infinite; }
 @media (max-height: 760px) { body.hud-d #toolbar .tb-row { height: 32px; } body.hud-d #toolbar { gap: 6px; } }
 

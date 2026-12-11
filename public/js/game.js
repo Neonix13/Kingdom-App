@@ -5,14 +5,9 @@ function wsSend(action, data) {
   KBNet.send(action, data);
 }
 
-const canvas = document.getElementById('game-canvas');
-const ctx = canvas.getContext('2d');
-
 // Carte de la salle (registre /api/maps/<mapId>) : cases = clés de height, terrain plaine par défaut
-const mapImage = new Image();
 let mapId = null;
 let mapDoc = null;
-let mapBg = null;
 let mapHexes = [];
 let mapHeight = {};
 let mapLoading = null;
@@ -20,12 +15,7 @@ let mapLoading = null;
 // Chargement des terrains
 let terrainData = {};
 let showTerrain = false;
-let showCoords = false;
 let pingMode = false;
-const activePings = []; // { q, r, color, startTime }
-let gridOpacity = 0.25;
-let gridThickness = 1;
-let gridColorRGB = '180,140,60';
 
 // Chargement des segments
 let segmentData = {};
@@ -89,14 +79,6 @@ function ensureMap(id) {
     gateInfo = window.KBMapProps && KBMapProps.gateTops ? KBMapProps.gateTops(doc.decor, doc.height, doc.segments) : { tops: {}, links: {} };
     applyMapEdits();
     mapHexes = Object.keys(mapHeight).map(k => { const [q, r] = k.split(',').map(Number); return { q, r, key: k }; });
-    mapBg = doc.background && doc.background.image ? doc.background : null;
-    if (mapBg) { mapImage.onload = () => render(); mapImage.src = mapBg.image; }
-    if (!cameraPlaced && mapHexes.length) {
-      let sx = 0, sy = 0;
-      for (const h of mapHexes) { const p = hexToPixel(h.q, h.r); sx += p.x; sy += p.y; }
-      camX = -(sx / mapHexes.length) * zoom;
-      camY = -(sy / mapHexes.length) * zoom;
-    }
     if (selectedUnit) selectUnit(selectedUnit);
     render();
   }).catch((e) => { notify(e.message || 'Carte introuvable.'); });
@@ -105,20 +87,6 @@ function ensureMap(id) {
 
 // Edge i = between corners[i] and corners[(i+1)%6], direction to neighbor i
 const SEGMENT_EDGE_DIRS = [[1,0],[0,1],[-1,1],[-1,0],[0,-1],[1,-1]];
-
-const SEGMENT_COLORS_MAP = {
-  river:            '#4a90d9',
-  cliff:            '#8888aa',
-  cascade:          '#7fd6e8',
-  bridge:           '#e8a040',
-  passerelle:       '#c8b060',
-  barriere:         '#4a8040',
-  chevaux_de_frise: '#c04040',
-  mur:              '#606060',
-  echelle:          '#a07840',
-  escalier:         '#c8b898',
-  rampe:            '#b8a070',
-};
 
 // Propriétés locales pour les vérifications de mouvement côté client
 const SEGMENT_DEFS_CLIENT = {
@@ -343,62 +311,7 @@ function segmentEdgeKey(q1, r1, q2, r2) {
   return `${q2},${r2}|${q1},${r1}`;
 }
 
-function drawSegments(ctx) {
-  if (Object.keys(segmentData).length === 0) return;
-  ctx.save();
-  ctx.lineCap = 'round';
-  for (const [edgeKey, segType] of Object.entries(segmentData)) {
-    const color = SEGMENT_COLORS_MAP[segType];
-    if (!color) continue;
-    const parts = edgeKey.split('|');
-    const [q1, r1] = parts[0].split(',').map(Number);
-    const [q2, r2] = parts[1].split(',').map(Number);
-    const dq = q2 - q1, dr = r2 - r1;
-    const dirIdx = SEGMENT_EDGE_DIRS.findIndex(([d0, d1]) => d0 === dq && d1 === dr);
-    if (dirIdx === -1) continue;
-    const { x: cx, y: cy } = hexToPixel(q1, r1);
-    const corners = hexCorners(cx, cy);
-    const c1 = corners[dirIdx], c2 = corners[(dirIdx + 1) % 6];
-    ctx.strokeStyle = color;
-    ctx.lineWidth = HEX_SIZE * 0.13;
-    ctx.beginPath();
-    ctx.moveTo(c1.x, c1.y);
-    ctx.lineTo(c2.x, c2.y);
-    ctx.stroke();
-    if (segType === 'escalier' || segType === 'echelle' || segType === 'rampe') drawClimbArrow(ctx, q1, r1, q2, r2, c1, c2, segType);
-  }
-  ctx.restore();
-}
-
-// Stairs, ladders and ramps: chevrons pointing up the climb (from the lower hex toward the higher one)
-function drawClimbArrow(ctx, q1, r1, q2, r2, c1, c2, segType) {
-  const H = (mapDoc && mapDoc.height) || {};
-  const h1 = H[`${q1},${r1}`] || 0, h2 = H[`${q2},${r2}`] || 0;
-  if (h1 === h2) return;
-  const [lo, hi] = h1 < h2 ? [[q1, r1], [q2, r2]] : [[q2, r2], [q1, r1]];
-  const pl = hexToPixel(...lo), ph = hexToPixel(...hi);
-  const len = Math.hypot(ph.x - pl.x, ph.y - pl.y) || 1;
-  const ux = (ph.x - pl.x) / len, uy = (ph.y - pl.y) / len;
-  const mx = (c1.x + c2.x) / 2, my = (c1.y + c2.y) / 2;
-  const s = HEX_SIZE * 0.16;
-  ctx.save();
-  ctx.strokeStyle = segType === 'escalier' ? '#3b352d' : '#5a3c10';
-  ctx.lineWidth = HEX_SIZE * 0.06;
-  for (const k of [-0.42, -0.2]) {
-    const bx = mx + ux * HEX_SIZE * k, by = my + uy * HEX_SIZE * k;
-    ctx.beginPath();
-    ctx.moveTo(bx - ux * s - uy * s, by - uy * s + ux * s);
-    ctx.lineTo(bx, by);
-    ctx.lineTo(bx - ux * s + uy * s, by - uy * s - ux * s);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 // Chargement de l'image d'arbre
-const treeImage = new Image();
-treeImage.src = '/assets/arbre.png';
-treeImage.onload = () => render();
 
 // Stance icons
 const stanceIcons = {};
@@ -423,7 +336,7 @@ const STANCES_DATA = {
 };
 
 // ---- Stance display (pictogram + colour on tokens, plates, HUD card, attack tip and combat card) ----
-// Icons: 24x24 stroke paths (drawn white on the stance colour), shared by the HTML chips and the 2D canvas
+// Icons: 24x24 stroke paths (drawn white on the stance colour), shared by the HTML chips and the 3D path textures
 const STANCE_STYLE = {
   marche: { c: '#5f5f5f', icon: 'M8 4.5a1.6 1.6 0 1 0 .01 0M7 8l-2 5 3 1M7.5 8.5l3 3.5 3 1M6.5 14l-1.5 6M8 14l3 3v3M14 9h6M17 6l3 3-3 3' },
   combat: { c: '#111111', icon: 'M5 5l12 12M19 5L7 17M15 19l4-4M5 15l4 4M3 21l2-2M21 21l-2-2' },
@@ -432,16 +345,16 @@ const STANCE_STYLE = {
   defense_combat: { c: '#a8790c', icon: 'M12 3l7.5 3v5.5c0 5-3.5 8-7.5 9.5-4-1.5-7.5-4.5-7.5-9.5V6zM12 7v10M8 11h8' },
   defense_distance: { c: '#2a8270', icon: 'M13 4l7 2.7v5c0 4.6-3.2 7.4-7 8.8-3.8-1.4-7-4.2-7-8.8M3 3l7 7M3 3v3.5M3 3h3.5' },
 };
-const STANCE_PATHS2D = {};
 function stanceIconSvg(id, size = 14, color = '#fff') {
   const d = (STANCE_STYLE[id] || {}).icon;
   if (!d) return '';
   return `<svg class="st-ico" viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="${d}" fill="none" stroke="${color}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path></svg>`;
 }
+const STANCE_PATHS = {};
 function drawStanceIcon(c2d, id, cx, cy, size, color = '#fff') {
   const d = (STANCE_STYLE[id] || {}).icon;
   if (!d || typeof Path2D === 'undefined') return;
-  const path = STANCE_PATHS2D[id] || (STANCE_PATHS2D[id] = new Path2D(d));
+  const path = STANCE_PATHS[id] || (STANCE_PATHS[id] = new Path2D(d));
   const k = size / 24;
   c2d.save();
   c2d.translate(cx - size / 2, cy - size / 2);
@@ -560,109 +473,6 @@ function img1Url(map, key, folder) {
   return `/assets/unites/${folder}/${encodeURIComponent(entry.file)}.${entry.ext}`;
 }
 
-const generalTokenImages = {};
-for (const [id, name] of Object.entries(GENERAL_TOKEN_MAP)) {
-  const img = new Image();
-  img.src = `/assets/unites/GENERAL TOKEN/${encodeURIComponent(name)}.png`;
-  img.onload = () => render();
-  generalTokenImages[id] = img;
-}
-
-// Tokens des unités
-const UNIT_TOKEN_MAP = {
-  'pietaille':      "Piétaille",
-  'soldats':        "Soldats",
-  'phalange':       "Phalange",
-  'lancier':        "Lanciers",
-  'espion':         "Espions",
-  'assassin':       "Assassins",
-  'cavalier_leger': "Cavalerie légère",
-  'cavalier_lourd': "Cavalerie Loude",
-  'archer':         "Archer léger",
-  'archer_elite':   "Archer d'Elite",
-  'batisseurs':     "Batisseurs",
-  'char':           "Chars",
-};
-const unitTokenImages = {};
-for (const [id, name] of Object.entries(UNIT_TOKEN_MAP)) {
-  const img = new Image();
-  img.src = `/assets/unites/UNIT TOKEN/${encodeURIComponent(name)}.png`;
-  img.onload = () => render();
-  unitTokenImages[id] = img;
-}
-
-// Aléatoire déterministe basé sur les coordonnées hex (pour placement stable des arbres)
-function seededRand(seed) {
-  const x = Math.sin(seed + 1) * 10000;
-  return x - Math.floor(x);
-}
-
-function drawForestTrees(ctx) {
-  if (!treeImage.complete || !treeImage.naturalWidth) return;
-
-  const allUnits = [...(gameState?.units || []), ...(deployState?.units || [])];
-
-  // Cases directement occupées par un pion
-  const unitHexes = new Set();
-  for (const u of allUnits) {
-    if (u.q !== null) unitHexes.add(`${u.q},${u.r}`);
-  }
-
-  // Cases dans la vision
-  const visibleHexes = gameState?.visibleHexes || new Set();
-
-  for (const [key, terrain] of Object.entries(terrainData)) {
-    if (terrain !== 'forest') continue;
-    const [q, r] = key.split(',').map(Number);
-    const { x, y } = hexToPixel(q, r);
-
-    let alpha;
-    if (unitHexes.has(key)) {
-      alpha = 0;
-    } else if (visibleHexes.has(key)) {
-      alpha = 0.10;
-    } else {
-      alpha = 0.65;
-    }
-    if (alpha === 0) continue;
-
-    const treeCount = 7 + Math.floor(seededRand(q * 137 + r * 251) * 4);
-    for (let i = 0; i < treeCount; i++) {
-      const s1 = q * 1000 + r * 100 + i * 7 + 1;
-      const s2 = q * 2000 + r * 200 + i * 13 + 2;
-      const s3 = q * 3000 + r * 300 + i * 17 + 3;
-      const s4 = q * 4000 + r * 400 + i * 23 + 4;
-      const offsetX = (seededRand(s1) - 0.5) * HEX_SIZE * 1.1;
-      const offsetY = (seededRand(s2) - 0.5) * HEX_SIZE * 0.9;
-      const rotation = seededRand(s3) * Math.PI * 2;
-      const size = HEX_SIZE * (1.5 + seededRand(s4) * 0.7);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(x + offsetX, y + offsetY);
-      ctx.rotate(rotation);
-      ctx.drawImage(treeImage, -size / 2, -size / 2, size, size);
-      ctx.restore();
-    }
-  }
-}
-
-const TERRAIN_BASE_COLORS = {
-  plain:    '#7d7a45',
-  forest:   '#3f5a26',
-  river:    '#3a6a9a',
-  road:     '#a08a5a',
-  building: '#6e5a44',
-  bridge:   '#8a6a3a',
-};
-
-const TERRAIN_COLORS = {
-  forest:   'rgba(30,100,20,0.7)',
-  river:    'rgba(40,120,220,0.7)',
-  building: 'rgba(140,100,60,0.8)',
-  road:     'rgba(200,170,100,0.6)',
-  bridge:   'rgba(220,140,30,0.8)',
-};
-
 // State
 const initialSession = KBNet.getSession();
 let myId = initialSession ? initialSession.playerId : null;
@@ -670,7 +480,6 @@ let roomCode = initialSession ? initialSession.roomCode : null;
 let isSpectator = !!(initialSession && initialSession.role === 'spectator');
 let gameState = null;
 let deployState = null;
-let cameraPlaced = false;
 
 // Animations de déplacement : unitId → { path:[[q,r],...], startTime, stepMs }
 const unitAnimations = {};
@@ -701,20 +510,6 @@ function startAnimLoop() {
   requestAnimationFrame(loop);
 }
 
-function getAnimatedPos(unit) {
-  const a = unitAnimations[unit.id];
-  if (!a) return null;
-  const elapsed = performance.now() - a.startTime;
-  const stepF = elapsed / ANIM_STEP_MS;
-  const step = Math.floor(stepF);
-  const t = stepF - step;
-  const totalSteps = a.path.length;
-  if (step >= totalSteps) return null;
-  // Position de départ de ce step
-  const fromPos = step === 0 ? hexToPixel(a.fromQ, a.fromR) : hexToPixel(a.path[step - 1][0], a.path[step - 1][1]);
-  const toPos = hexToPixel(a.path[step][0], a.path[step][1]);
-  return { x: fromPos.x + (toPos.x - fromPos.x) * t, y: fromPos.y + (toPos.y - fromPos.y) * t };
-}
 function buildZoneTileSet(state) {
   if (state?.startingZone?.tiles && !(state.startingZone.tileSet instanceof Set)) {
     state.startingZone.tileSet = new Set(state.startingZone.tiles.map(t => `${t.q},${t.r}`));
@@ -738,78 +533,12 @@ let hoveredHex = null;
 let movableTiles = new Set();
 let abilityTiles = new Map();   // hex key -> unit ability options (espion, bâtisseurs) in mode 'ability'
 let attackableTiles = new Set();
-let showWeakness = false; // friend's weak-sides overlay (2D)
 let approachAttacks = new Map(); // enemy hex -> { targetId, q, r, path }: out of range, reachable by moving first (one action)
 let rangeTiles = new Set();
 let rangeCenter = null;
 let motivateTiles = new Set();
 let motivateCenter = null;
 let deployTiles = new Set();
-
-// Camera — recentrée sur la carte une fois chargée
-let zoom = 0.3;
-let camX = 0;
-let camY = 0;
-
-// Frames hexes in 2D (pan, zoom out if they do not fit); false when they are already on screen
-function frameHexes2D(hexes, margin = 0.14) {
-  if (!hexes.length || (window.view3d && window.view3d.active)) return false;
-  const pts = hexes.map(h => hexToPixel(h.q, h.r));
-  const W = canvas.width, H = canvas.height;
-  const inside = (z, cx, cy) => pts.every(p => { const sx = p.x * z + cx + W / 2, sy = p.y * z + cy + H / 2; return sx > W * margin && sx < W * (1 - margin) && sy > H * margin && sy < H * (1 - margin); });
-  if (inside(zoom, camX, camY)) return false;
-  const x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x));
-  const y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y));
-  const fit = Math.min(W * (1 - 2 * margin) / (x1 - x0 + HEX_SIZE * 3), H * (1 - 2 * margin) / (y1 - y0 + HEX_SIZE * 3));
-  const z1 = Math.min(zoom, Math.max(0.3, fit));
-  const cx1 = -(x0 + x1) / 2 * z1, cy1 = -(y0 + y1) / 2 * z1;
-  const z0 = zoom, cx0 = camX, cy0 = camY, t0 = performance.now(), dur = 700;
-  (function step(now) {
-    const t = Math.min(1, (now - t0) / dur), e = t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
-    zoom = z0 + (z1 - z0) * e; camX = cx0 + (cx1 - cx0) * e; camY = cy0 + (cy1 - cy0) * e;
-    render();
-    if (t < 1) requestAnimationFrame(step);
-  })(t0);
-  return true;
-}
-
-// Fog of war: distance (1..16) of each hidden hex to the visible area, darker farther away, black at 16 (cached per vision set)
-const FOG_DIST_MAX = 100;
-let fogDistCache = { src: null, map: new Map() };
-function fogDistances(visible) {
-  if (!visible || fogDistCache.src === visible) return fogDistCache.map;
-  const map = new Map();
-  let frontier = [...visible].map(k => k.split(',').map(Number));
-  const seen = new Set(visible);
-  for (let d = 1; d <= FOG_DIST_MAX && frontier.length; d++) {
-    const next = [];
-    for (const [q, r] of frontier) for (const [dq, dr] of SEGMENT_EDGE_DIRS) {
-      const k = `${q + dq},${r + dr}`;
-      if (seen.has(k)) continue;
-      seen.add(k); map.set(k, d); next.push([q + dq, r + dr]);
-    }
-    frontier = next;
-  }
-  fogDistCache = { src: visible, map };
-  return map;
-}
-
-function smoothPanTo(worldX, worldY, durationMs = 600) {
-  if (window.view3d && window.view3d.active) { const h = pixelToHex(worldX, worldY); window.view3d.focusHex(h.q, h.r); return; }
-  const startX = camX, startY = camY;
-  const targetX = -worldX * zoom, targetY = -worldY * zoom;
-  const startTime = performance.now();
-  function step(now) {
-    const t = Math.min(1, (now - startTime) / durationMs);
-    const ease = t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t;
-    camX = startX + (targetX - startX) * ease;
-    camY = startY + (targetY - startY) * ease;
-    render();
-    if (t < 1) requestAnimationFrame(step);
-  }
-  requestAnimationFrame(step);
-}
-let isDragging = false, dragStart = null, camAtDrag = null;
 
 // Player colors
 const PLAYER_COLORS = [
@@ -824,268 +553,13 @@ function getPlayerColor(playerId) {
   return player?.color || '#4a90d9';
 }
 
-// ---- CANVAS SETUP ----
-function resizeCanvas() {
-  const area = document.getElementById('canvas-area');
-  canvas.width = area.clientWidth;
-  canvas.height = area.clientHeight;
-  render();
-}
-window.addEventListener('resize', resizeCanvas);
-if (window.ResizeObserver) {
-  let lastW = 0, lastH = 0;
-  new ResizeObserver(() => {
-    const area = document.getElementById('canvas-area');
-    if (area.clientWidth === lastW && area.clientHeight === lastH) return;
-    lastW = area.clientWidth; lastH = area.clientHeight;
-    resizeCanvas();
-  }).observe(document.getElementById('canvas-area'));
+function focusHex(q, r) {
+  if (window.view3d && window.view3d.active) window.view3d.focusHex(q, r);
 }
 
 // ---- RENDER ----
 function render() {
-  if (window.view3d && window.view3d.active) { window.view3d.markDirty(); return; }
-  if (!canvas.width) return;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#0a0a0a';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.save();
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.translate(canvas.width / 2 + camX, canvas.height / 2 + camY);
-  ctx.scale(zoom, zoom);
-
-  // Dessin de la carte en arrière-plan (calibration propre à la carte) ou cases colorées par terrain
-  if (mapBg && mapImage.complete && mapImage.naturalWidth) {
-    const scale = HEX_SIZE / mapBg.hexSize;
-    ctx.drawImage(mapImage, -mapBg.origX * scale, -mapBg.origY * scale, mapBg.width * scale, mapBg.height * scale);
-  } else if (mapDoc && !mapBg) {
-    for (const h of mapHexes) {
-      const { x, y } = hexToPixel(h.q, h.r);
-      drawHex(ctx, x, y, TERRAIN_BASE_COLORS[terrainData[h.key] || 'plain'] || TERRAIN_BASE_COLORS.plain, 'rgba(0,0,0,0.25)', 1, 1);
-      const hh = mapDoc.height[h.key] || 0;
-      if (hh > 3) drawHex(ctx, x, y, `rgba(205,192,168,${Math.min(0.5, (hh - 3) * 0.07)})`, 'rgba(0,0,0,0)', 1, 1);
-    }
-  }
-  if (mapDoc && window.KBMapProps) KBMapProps.drawDecor2D(ctx, mapDoc.decor, hexToPixel, HEX_SIZE);
-  if (window.KBCorpses) KBCorpses.draw2D(ctx, hexToPixel, HEX_SIZE);
-
-  const visibleSet = new Set(gameState?.visibleHexes || []);
-  const startZone = deployState?.startingZone;
-
-  if (gameState && gameState.phase === 'battle') {
-    const fogDist = fogDistances(gameState.visibleHexes);
-    const fogLight = (window.kbFogStyle || JSON.parse(localStorage.getItem('kb_view3d_settings') || '{}').fogStyle) === 'light';
-    for (const { q, r, key } of mapHexes) {
-      const { x, y } = hexToPixel(q, r);
-      const isVisible = visibleSet.has(key);
-      const isHovered = hoveredHex && hoveredHex.q === q && hoveredHex.r === r;
-      const fogFar = 1 - Math.exp(-((fogDist.get(key) || FOG_DIST_MAX) - 1) / 12);
-      let fill = isVisible ? 'rgba(0,0,0,0)' : `rgba(4,3,3,${(fogLight ? 0.42 + 0.14 * fogFar : 0.55 + 0.42 * fogFar).toFixed(3)})`;
-      let stroke = isVisible ? `rgba(${gridColorRGB},${gridOpacity})` : 'rgba(0,0,0,0)';
-      if (abilityTiles.has(key)) fill = 'rgba(47,95,168,0.45)';
-      if (isVisible && attackableTiles.has(key)) fill = approachAttacks.has(key) ? 'rgba(216,53,42,0.24)' : 'rgba(216,53,42,0.45)';
-      if (isHovered && isVisible) stroke = '#D8352A';
-      drawHex(ctx, x, y, fill, stroke, 1, gridThickness);
-    }
-  } else {
-    const zoneKeys = new Set();
-    const deployStuck = mode === 'deploy' ? deployBlockedFor(selectedUnit) : null;
-    for (const { q, r } of mapHexes) {
-      const { x, y } = hexToPixel(q, r);
-      const inZone = startZone?.tileSet ? startZone.tileSet.has(`${q},${r}`) : (startZone ? hexDistance(q, r, startZone.q, startZone.r) <= (startZone.radius || 4) : false);
-      if (inZone) zoneKeys.add(`${q},${r}`);
-      const isHovered = hoveredHex && hoveredHex.q === q && hoveredHex.r === r;
-      let fill = inZone ? 'rgba(255,255,255,0.3)' : 'rgba(14,12,10,0.4)';
-      if (inZone && deployStuck && deployStuck.has(`${q},${r}`)) fill = 'rgba(216,53,42,0.42)';
-      let stroke = inZone ? `rgba(0,0,0,${Math.min(1, 0.25 + gridOpacity * 2)})` : `rgba(${gridColorRGB},${gridOpacity * 0.6})`;
-      if (inZone && isHovered) fill = 'rgba(255,255,255,0.55)';
-      if (isHovered && !inZone) stroke = 'rgba(216,53,42,0.5)';
-      drawHex(ctx, x, y, fill, stroke, 1, gridThickness);
-    }
-    if (zoneKeys.size) {
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      for (const key of zoneKeys) {
-        const [q, r] = key.split(',').map(Number);
-        const { x, y } = hexToPixel(q, r);
-        const corners = hexCorners(x, y);
-        for (let i = 0; i < 6; i++) {
-          const [dq, dr] = SEGMENT_EDGE_DIRS[i];
-          if (!zoneKeys.has(`${q + dq},${r + dr}`)) {
-            ctx.moveTo(corners[i].x, corners[i].y);
-            ctx.lineTo(corners[(i + 1) % 6].x, corners[(i + 1) % 6].y);
-          }
-        }
-      }
-      ctx.strokeStyle = '#000'; ctx.lineWidth = 6 / zoom; ctx.stroke();
-      ctx.strokeStyle = '#D8352A'; ctx.lineWidth = 3 / zoom; ctx.stroke();
-      ctx.restore();
-    }
-  }
-
-  if (rangeTiles.size > 0 && rangeCenter) strokeZone(rangeTiles, rangeCenter, '#ffce5c');
-  if (motivateTiles.size > 0 && motivateCenter) strokeZone(motivateTiles, motivateCenter, '#6ebeff');
-  {
-    const rp = rangePreview();
-    if (rp && rp.keys.size) strokeZone(rp.keys, rp.center, rp.kind === 'tir' ? '#ffce5c' : '#6ebeff', [10, 7]);
-  }
-
-  // Weak sides (friend's tool): each unit's open edges coloured by the angle-of-attack bonus an enemy would get there
-  // (green: front, orange: flank, red: back — RULES.combat.angleMods of its stance), edges shared with a friend excluded
-  if (showWeakness) {
-    const DIRS6 = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
-    const all = gameState?.units || [];
-    const angleMods = KBRules.RULES.combat.angleMods;
-    const sideOf = (u) => (u.isMine || u.isAlly ? 'friend' : u.playerId);
-    const posBySide = {};
-    for (const u of all) { if (u.q === null) continue; (posBySide[sideOf(u)] = posBySide[sideOf(u)] || new Set()).add(`${u.q},${u.r}`); }
-    for (const u of all) {
-      if (u.q === null || u.facing == null || u.isGeneral) continue;
-      const table = angleMods[u.stance] || angleMods.combat;
-      const mine = posBySide[sideOf(u)];
-      const colors = new Array(6).fill(null);
-      for (let dirIdx = 0; dirIdx < 6; dirIdx++) {
-        if (mine.has(`${u.q + DIRS6[dirIdx][0]},${u.r + DIRS6[dirIdx][1]}`)) continue;
-        const mod = table[(dirIdx - u.facing + 6) % 6] || 0;
-        colors[(6 - dirIdx) % 6] = mod >= 4 ? 'rgba(216,53,42,0.9)' : mod >= 2 ? 'rgba(232,150,40,0.9)' : 'rgba(60,170,80,0.85)';
-      }
-      const pos = getAnimatedPos(u) || hexToPixel(u.q, u.r);
-      drawHexWeakness(ctx, pos.x, pos.y, colors);
-    }
-  }
-
-  // Draw units
-  const units = gameState?.units || [];
-  const myUnits = deployState?.units || [];
-
-  // Deployment units
-  if (deployState && mode === 'deploy') {
-    for (const u of myUnits) {
-      if (u.q === null) continue;
-      const { x, y } = hexToPixel(u.q, u.r);
-      drawUnit(ctx, x, y, u, myId);
-    }
-  }
-
-  // Battle units
-  for (const u of units) {
-    if (u.q === null) continue;
-    const animPos = getAnimatedPos(u);
-    const base = animPos || hexToPixel(u.q, u.r);
-    // on the wall walk above a gate: drawn higher on its hex, standing on a strip of battlements
-    const top = !animPos && u.level;
-    const x = base.x, y = top ? base.y - HEX_SIZE * 0.42 : base.y;
-    const isSelected = selectedUnit && selectedUnit.id === u.id;
-
-    // Vision radius for general (highlight)
-    if (isSelected && u.visionRange > 0) {
-      drawHex(ctx, base.x, base.y, 'transparent', 'rgba(216,53,42,0.4)', 0.5);
-    }
-
-    drawUnit(ctx, x, y, u, u.playerId, isSelected);
-    if (top) {
-      const w = HEX_SIZE * 1.1, h = HEX_SIZE * 0.16, by = y + HEX_SIZE * 0.5;
-      ctx.save();
-      ctx.fillStyle = '#8c8274'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
-      ctx.fillRect(x - w / 2, by, w, h); ctx.strokeRect(x - w / 2, by, w, h);
-      for (let i = 0; i < 5; i++) { const cx = x - w / 2 + (i + 0.25) * (w / 5); ctx.fillRect(cx, by - h * 0.7, w / 10, h * 0.7); ctx.strokeRect(cx, by - h * 0.7, w / 10, h * 0.7); }
-      ctx.restore();
-    }
-  }
-
-  // Arbres par dessus les unités
-  drawForestTrees(ctx);
-
-  if (gameState) drawObjectives(ctx);
-  drawMarches(ctx, false);
-  if (window.KBSim) KBSim.draw(ctx);
-  drawMarches(ctx, true);
-  drawRoutePreview(ctx);
-  drawApproachPreview(ctx);
-
-  // Overlays de terrain (si activé) — par dessus les arbres
-  if (showTerrain) {
-    for (const [key, terrain] of Object.entries(terrainData)) {
-      const color = TERRAIN_COLORS[terrain];
-      if (!color) continue;
-      const [q, r] = key.split(',').map(Number);
-      const { x, y } = hexToPixel(q, r);
-      drawHex(ctx, x, y, color, 'rgba(0,0,0,0)');
-    }
-  }
-
-  // Segments (arêtes entre tuiles) — visibles quand le toggle terrain est actif
-  if (showTerrain) drawSegments(ctx);
-
-  // Pings
-  drawPings(ctx);
-
-  // Coordonnées Q,R sur chaque case
-  if (showCoords) {
-    ctx.save();
-    ctx.font = `bold ${Math.round(HEX_SIZE * 0.22)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const state = gameState || (deployState ? { phase: 'deployment' } : null);
-    if (state) {
-      const S = Math.sqrt(3);
-      const qMin = Math.floor((-canvas.width / 2 - camX) / zoom / (HEX_SIZE * 1.5)) - 1;
-      const qMax = Math.ceil((canvas.width / 2 - camX) / zoom / (HEX_SIZE * 1.5)) + 1;
-      for (let q = qMin; q <= qMax; q++) {
-        const rMin2 = Math.floor(((-canvas.height / 2 - camY) / zoom - HEX_SIZE * S / 2 * q) / (HEX_SIZE * S)) - 1;
-        const rMax2 = Math.ceil(((canvas.height / 2 - camY) / zoom - HEX_SIZE * S / 2 * q) / (HEX_SIZE * S)) + 1;
-        for (let r = rMin2; r <= rMax2; r++) {
-          const { x, y } = hexToPixel(q, r);
-          ctx.fillStyle = 'rgba(0,0,0,0.6)';
-          ctx.fillText(`${q},${r}`, x + 0.5, y + 0.5);
-          ctx.fillStyle = 'rgba(255,220,100,0.9)';
-          ctx.fillText(`${q},${r}`, x, y);
-        }
-      }
-    }
-    ctx.restore();
-  }
-
-  ctx.restore();
-
-  if (gameState?.isNight && gameState.phase === 'battle') {
-    ctx.fillStyle = 'rgba(8,16,48,0.32)';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-}
-
-function drawObjectives(ctx) {
-  for (const o of gameState.objectives || []) {
-    const { x, y } = hexToPixel(o.q, o.r);
-    const color = o.owner ? getPlayerColor(o.owner) : '#d8c9a0';
-    ctx.save();
-    ctx.strokeStyle = color;
-    ctx.lineWidth = HEX_SIZE * 0.08;
-    ctx.setLineDash([HEX_SIZE * 0.15, HEX_SIZE * 0.1]);
-    ctx.beginPath();
-    ctx.arc(x, y, HEX_SIZE * 0.8, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#3b2a1a';
-    ctx.fillRect(x + HEX_SIZE * 0.45, y - HEX_SIZE * 0.75, HEX_SIZE * 0.05, HEX_SIZE * 0.7);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(x + HEX_SIZE * 0.5, y - HEX_SIZE * 0.75);
-    ctx.lineTo(x + HEX_SIZE * 0.85, y - HEX_SIZE * 0.62);
-    ctx.lineTo(x + HEX_SIZE * 0.5, y - HEX_SIZE * 0.5);
-    ctx.fill();
-    ctx.font = `900 ${Math.round(HEX_SIZE * 0.24)}px 'Zen Kaku Gothic New', sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = HEX_SIZE * 0.08;
-    ctx.strokeText(`${o.name} (${o.points})`, x, y + HEX_SIZE * 0.95);
-    ctx.fillStyle = '#fff';
-    ctx.fillText(`${o.name} (${o.points})`, x, y + HEX_SIZE * 0.95);
-    ctx.restore();
-  }
+  if (window.view3d) window.view3d.markDirty();
 }
 
 function getGeneralIdForUnit(unit) {
@@ -1100,197 +574,6 @@ function getGeneralIdForUnit(unit) {
   return null;
 }
 
-function drawTokenImage(ctx, img, x, y, radius, tintColor, tintOpacity = 0.25, overlayColor = null, rotAngle = 0) {
-  const RES = 4; // suréchantillonnage pour éviter le flou au zoom
-  const size = Math.ceil(radius * 2 * RES);
-  const off = document.createElement('canvas');
-  off.width = size; off.height = size;
-  const o = off.getContext('2d');
-  o.imageSmoothingEnabled = true;
-  o.imageSmoothingQuality = 'high';
-  o.beginPath();
-  o.arc(radius * RES, radius * RES, radius * RES, 0, Math.PI * 2);
-  o.clip();
-  o.save();
-  o.translate(radius * RES, radius * RES);
-  o.rotate(rotAngle);
-  o.drawImage(img, -radius * RES, -radius * RES, size, size);
-  o.restore();
-  o.globalCompositeOperation = 'source-atop';
-  if (tintColor) {
-    const r = parseInt(tintColor.slice(1,3),16);
-    const g = parseInt(tintColor.slice(3,5),16);
-    const b = parseInt(tintColor.slice(5,7),16);
-    o.fillStyle = `rgba(${r},${g},${b},${tintOpacity})`;
-    o.fillRect(0, 0, size, size);
-  }
-  if (overlayColor) {
-    o.fillStyle = overlayColor;
-    o.fillRect(0, 0, size, size);
-  }
-  ctx.drawImage(off, x - radius, y - radius, radius * 2, radius * 2);
-}
-
-function getAnimatedFacing(unit) {
-  const a = unitAnimations[unit.id];
-  if (!a) return unit.facing ?? 5;
-  const elapsed = performance.now() - a.startTime;
-  const step = Math.floor(elapsed / ANIM_STEP_MS);
-  if (step >= a.path.length) return unit.facing ?? 5;
-  const prevQ = step === 0 ? a.fromQ : a.path[step - 1][0];
-  const prevR = step === 0 ? a.fromR : a.path[step - 1][1];
-  return hexFacingClient(prevQ, prevR, a.path[step][0], a.path[step][1]);
-}
-
-function drawUnit(ctx, x, y, unit, playerId, isSelected = false) {
-  const color = getPlayerColor(playerId);
-  const size = HEX_SIZE * 0.55;
-  const rotAngle = FACING_ANGLES[getAnimatedFacing(unit)];
-
-  ctx.save();
-
-  if (unit.isMine && unit.concealed) {
-    ctx.beginPath();
-    ctx.arc(x, y, HEX_SIZE * 0.98, 0, Math.PI * 2);
-    ctx.setLineDash([HEX_SIZE * 0.12, HEX_SIZE * 0.1]);
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  // Selection ring
-  if (isSelected) {
-    ctx.beginPath();
-    ctx.arc(x, y, HEX_SIZE * 1.08, 0, Math.PI * 2);
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = HEX_SIZE * 0.16;
-    ctx.stroke();
-    ctx.strokeStyle = '#D8352A';
-    ctx.lineWidth = HEX_SIZE * 0.08;
-    ctx.stroke();
-  }
-
-  const tokenR = HEX_SIZE * 0.95;
-
-  const overlayColor = unit.isFleeing ? 'rgba(255,80,0,0.45)'
-    : (unit.hasMoved && unit.isMine) ? 'rgba(0,0,0,0.45)'
-    : null;
-
-  if (unit.isGeneral) {
-    const gid = getGeneralIdForUnit(unit);
-    const img = gid ? generalTokenImages[gid] : null;
-    if (img && img.complete && img.naturalWidth) {
-      drawTokenImage(ctx, img, x, y, tokenR, color, 0.15, overlayColor, rotAngle);
-    } else {
-      drawStar(ctx, x, y, 5, size, size * 0.45);
-      ctx.fillStyle = color;
-      ctx.fill();
-      ctx.strokeStyle = '#ffd700';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = '#fff';
-      ctx.font = `bold ${Math.round(HEX_SIZE * 0.45)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(unit.name.charAt(0), x, y);
-    }
-  } else {
-    const img = unit.typeId ? unitTokenImages[unit.typeId] : null;
-    if (img && img.complete && img.naturalWidth) {
-      drawTokenImage(ctx, img, x, y, tokenR, color, 0.25, overlayColor, rotAngle);
-    } else {
-      ctx.beginPath();
-      ctx.arc(x, y, size, 0, Math.PI * 2);
-      ctx.fillStyle = color + 'cc';
-      ctx.fill();
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.fillStyle = '#fff';
-      ctx.font = `bold ${Math.round(HEX_SIZE * 0.45)}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(unit.name.charAt(0), x, y);
-    }
-  }
-
-  // Ink frame: black ring, player colour inside
-  ctx.beginPath();
-  ctx.arc(x, y, tokenR, 0, Math.PI * 2);
-  ctx.strokeStyle = '#000';
-  ctx.lineWidth = HEX_SIZE * 0.09;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(x, y, tokenR - HEX_SIZE * 0.07, 0, Math.PI * 2);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = HEX_SIZE * 0.06;
-  ctx.stroke();
-
-  // Front: a wedge on the ring toward the facing direction
-  const fIdx = getAnimatedFacing(unit);
-  if (fIdx != null && FACE_DIRS[fIdx] && unit.q != null) {
-    const c0 = hexToPixel(unit.q, unit.r), n0 = hexToPixel(unit.q + FACE_DIRS[fIdx][0], unit.r + FACE_DIRS[fIdx][1]);
-    const ang = Math.atan2(n0.y - c0.y, n0.x - c0.x);
-    const r0 = tokenR + HEX_SIZE * 0.02, len = HEX_SIZE * 0.26, half = HEX_SIZE * 0.17;
-    const tip = [x + Math.cos(ang) * (r0 + len), y + Math.sin(ang) * (r0 + len)];
-    const l = [x + Math.cos(ang) * r0 - Math.sin(ang) * half, y + Math.sin(ang) * r0 + Math.cos(ang) * half];
-    const rr = [x + Math.cos(ang) * r0 + Math.sin(ang) * half, y + Math.sin(ang) * r0 - Math.cos(ang) * half];
-    ctx.beginPath(); ctx.moveTo(tip[0], tip[1]); ctx.lineTo(l[0], l[1]); ctx.lineTo(rr[0], rr[1]); ctx.closePath();
-    ctx.fillStyle = unit.isMine ? '#ffffff' : '#D8352A';
-    ctx.fill();
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-
-  // HP bar (white on black, red when low)
-  const hpRatio = Math.max(0, Math.min(1, unit.vitality / unit.maxVitality));
-  const barW = HEX_SIZE * 1.3;
-  const barH = Math.max(4, HEX_SIZE * 0.13);
-  const bx = x - barW / 2;
-  const by = y + tokenR + HEX_SIZE * 0.06;
-  ctx.fillStyle = '#000';
-  ctx.fillRect(bx - 2, by - 2, barW + 4, barH + 4);
-  ctx.fillStyle = hpRatio > 0.3 ? '#ffffff' : '#D8352A';
-  ctx.fillRect(bx, by, barW * hpRatio, barH);
-
-  // Stance badge (bottom-right of hex) — all non-general units: stance colour + pictogram
-  if (unit.stance && !unit.isGeneral) {
-    const sst = stanceStyle(unit.stance);
-    const iconX = x + HEX_SIZE * 0.46;
-    const iconY = y + HEX_SIZE * 0.36;
-    const r = HEX_SIZE * 0.2;
-    ctx.beginPath();
-    ctx.arc(iconX, iconY, r, 0, Math.PI * 2);
-    ctx.fillStyle = sst.c;
-    ctx.fill();
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.strokeStyle = unit.isMine ? '#ffffff' : '#D8352A';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    drawStanceIcon(ctx, unit.stance, iconX, iconY, r * 1.45);
-  }
-
-  ctx.restore();
-}
-
-function drawStar(ctx, cx, cy, spikes, outerR, innerR) {
-  let rot = (Math.PI / 2) * 3;
-  const step = Math.PI / spikes;
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - outerR);
-  for (let i = 0; i < spikes; i++) {
-    ctx.lineTo(cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR);
-    rot += step;
-    ctx.lineTo(cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR);
-    rot += step;
-  }
-  ctx.closePath();
-}
-
 // ---- INPUT ----
 // A click on the selected unit deselects it a moment later, so that a double click (two clicks) does not toggle the
 // selection twice: the double click cancels the pending deselection
@@ -1298,104 +581,6 @@ let pendingDeselect = null;
 function deferDeselect(fn) { clearTimeout(pendingDeselect); pendingDeselect = setTimeout(() => { pendingDeselect = null; fn(); }, 260); }
 function cancelPendingDeselect() { if (!pendingDeselect) return false; clearTimeout(pendingDeselect); pendingDeselect = null; return true; }
 window.deferDeselect = deferDeselect;
-// double click on one of my units: cancel all its moves (see gameBridge.doubleClick)
-canvas.addEventListener('dblclick', (e) => {
-  const hex = getHexUnderMouse(e);
-  if (hex && window.gameBridge) window.gameBridge.doubleClick(hex);
-});
-
-// left button held on the selected unit (or on the end of its path): orient it (arrow after a short hold or as soon as the
-// pointer moves); a quick click stays a click, handled on release
-let holdOrient2d = null;
-function beginOrient2d(e) {
-  const h = holdOrient2d;
-  holdOrient2d = null;
-  clearTimeout(h.timer);
-  // held on a destination: send the unit there first, then the arrow sets its facing on arrival
-  if (h.move) handleHexClick(h.hex, { clientX: h.x, clientY: h.y, force: true });
-  if (KBOrient.start(window.gameBridge, h.u, h.anchor, !!h.move)) KBOrient.move(getHexUnderMouse(e), e.clientX, e.clientY);
-}
-canvas.addEventListener('mousedown', (e) => {
-  if (e.button === 0 && selectedUnit && window.KBOrient && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !pingMode) {
-    const hex = getHexUnderMouse(e);
-    let anchor = window.gameBridge.orientAnchor(selectedUnit, hex);
-    // or a destination this turn (or of a march): the unit goes there and faces the direction dragged
-    let move = false;
-    const bk = hex ? `${hex.q},${hex.r}` : null;
-    if (!anchor && hex && (movableTiles.has(bk) || movableTiles.has(bk + '^') || (window.gameBridge.marchPlan && window.gameBridge.marchPlan(selectedUnit, hex.q, hex.r)))) { anchor = { q: hex.q, r: hex.r }; move = true; }
-    if (anchor && window.gameBridge.canOrient(selectedUnit)) {
-      const ev = { clientX: e.clientX, clientY: e.clientY, x: e.clientX, y: e.clientY };
-      holdOrient2d = { u: selectedUnit, anchor, hex, move, x: e.clientX, y: e.clientY, last: ev, timer: setTimeout(() => { if (holdOrient2d) beginOrient2d(holdOrient2d.last); }, 260) };
-      return;
-    }
-  }
-  if (e.button === 1 || e.button === 2) {
-    isDragging = true;
-    dragStart = { x: e.clientX, y: e.clientY };
-    camAtDrag = { x: camX, y: camY };
-    return;
-  }
-  if (pingMode) {
-    const hex = getHexUnderMouse(e);
-    if (hex && roomCode) wsSend('ping', { roomCode, q: hex.q, r: hex.r });
-    return;
-  }
-  const hex = getHexUnderMouse(e);
-  handleHexClick(hex, { shiftKey: e.shiftKey, ctrlKey: e.ctrlKey || e.metaKey, altKey: e.altKey, clientX: e.clientX, clientY: e.clientY });
-});
-
-canvas.addEventListener('mousemove', (e) => {
-  if (holdOrient2d) { holdOrient2d.last = e; if (Math.hypot(e.clientX - holdOrient2d.x, e.clientY - holdOrient2d.y) > 8) beginOrient2d(e); return; }
-  if (window.KBOrient && KBOrient.active()) { KBOrient.move(getHexUnderMouse(e), e.clientX, e.clientY); return; }
-  if (isDragging) {
-    camX = camAtDrag.x + (e.clientX - dragStart.x);
-    camY = camAtDrag.y + (e.clientY - dragStart.y);
-    render();
-    hideTerrainTooltip();
-    return;
-  }
-  hoveredHex = getHexUnderMouse(e);
-  render();
-
-  if (showTerrain) {
-    const rect = canvas.getBoundingClientRect();
-    const worldX = (e.clientX - rect.left - canvas.width / 2 - camX) / zoom;
-    const worldY = (e.clientY - rect.top - canvas.height / 2 - camY) / zoom;
-    const nearSeg = getNearestSegment(worldX, worldY);
-    if (nearSeg) {
-      showTerrainTooltip(buildSegmentTooltip(nearSeg), e);
-    } else if (hoveredHex) {
-      const tType = terrainData[`${hoveredHex.q},${hoveredHex.r}`] || 'plain';
-      showTerrainTooltip(buildTerrainTooltip(tType), e);
-    } else {
-      hideTerrainTooltip();
-    }
-  } else {
-    hideTerrainTooltip();
-  }
-});
-
-canvas.addEventListener('mouseleave', hideTerrainTooltip);
-
-let orientJustEnded = false;
-canvas.addEventListener('mouseup', (e) => {
-  isDragging = false;
-  if (holdOrient2d) {
-    const h = holdOrient2d;
-    clearTimeout(h.timer);
-    holdOrient2d = null;
-    handleHexClick(h.hex, { shiftKey: e.shiftKey, ctrlKey: e.ctrlKey || e.metaKey, altKey: e.altKey, clientX: e.clientX, clientY: e.clientY });
-    return;
-  }
-  if (window.KBOrient && KBOrient.active()) KBOrient.end();
-});
-// Right click: deselect (a right-drag pans the map)
-canvas.addEventListener('contextmenu', (e) => {
-  e.preventDefault();
-  if (orientJustEnded) { orientJustEnded = false; return; }
-  if (dragStart && Math.hypot(e.clientX - dragStart.x, e.clientY - dragStart.y) > 6) return;
-  window.gameBridge.deselect();
-});
 
 // ---- ORIENTATION / POSTURE as orders (on-unit controls, HUD button, right-click) ----
 const FACE_DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
@@ -1423,64 +608,6 @@ function setUnitStance(unit, stanceId) {
   if (window.KBSim && KBSim.active()) { KBSim.setStance(unit, stanceId); return; }
   if (gameState?.currentPlayerId !== myId || unit.stance === stanceId) return;
   wsSend('change_stance', { roomCode, unitId: unit.id, stanceId });
-}
-
-canvas.addEventListener('wheel', (e) => {
-  e.preventDefault();
-  const delta = e.deltaY > 0 ? 0.9 : 1.1;
-  const newZoom = Math.min(3, Math.max(0.3, zoom * delta));
-
-  const rect = canvas.getBoundingClientRect();
-  const mouseX = e.clientX - rect.left;
-  const mouseY = e.clientY - rect.top;
-
-  // Point monde sous le curseur avant zoom
-  const worldX = (mouseX - canvas.width / 2 - camX) / zoom;
-  const worldY = (mouseY - canvas.height / 2 - camY) / zoom;
-
-  // Recaler la caméra pour que ce point reste sous le curseur
-  camX = mouseX - canvas.width / 2 - worldX * newZoom;
-  camY = mouseY - canvas.height / 2 - worldY * newZoom;
-
-  zoom = newZoom;
-  render();
-}, { passive: false });
-
-// Touch support
-let lastTouchDist = null;
-canvas.addEventListener('touchstart', (e) => {
-  if (e.touches.length === 1) {
-    const t = e.touches[0];
-    isDragging = true;
-    dragStart = { x: t.clientX, y: t.clientY };
-    camAtDrag = { x: camX, y: camY };
-  }
-});
-canvas.addEventListener('touchmove', (e) => {
-  e.preventDefault();
-  if (e.touches.length === 2) {
-    const dx = e.touches[0].clientX - e.touches[1].clientX;
-    const dy = e.touches[0].clientY - e.touches[1].clientY;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (lastTouchDist) {
-      zoom = Math.min(3, Math.max(0.3, zoom * (dist / lastTouchDist)));
-    }
-    lastTouchDist = dist;
-    render();
-  } else if (e.touches.length === 1 && isDragging) {
-    const t = e.touches[0];
-    camX = camAtDrag.x + (t.clientX - dragStart.x);
-    camY = camAtDrag.y + (t.clientY - dragStart.y);
-    render();
-  }
-}, { passive: false });
-canvas.addEventListener('touchend', () => { isDragging = false; lastTouchDist = null; });
-
-function getHexUnderMouse(e) {
-  const rect = canvas.getBoundingClientRect();
-  const mx = (e.clientX - rect.left - canvas.width / 2 - camX) / zoom;
-  const my = (e.clientY - rect.top - canvas.height / 2 - camY) / zoom;
-  return pixelToHex(mx, my);
 }
 
 // ---- GAME LOGIC ----
@@ -1558,7 +685,6 @@ function handleHexClick(hex, opts = {}) {
         return;
       }
     }
-
 
     // Ennemi visible mais hors d'atteinte ce tour : l'unité ne bouge pas
     const foe = gameState?.units.find(u => u.q === hex.q && u.r === hex.r && !u.isMine && !u.isAlly);
@@ -1776,231 +902,6 @@ function marchPlanFor(unit, q, r) {
   return marchPlan(unit, node, null, unit.speedRemaining || 0, KBRules.hasFullSpeed(unit));
 }
 
-// Outline of a zone of hexes (range, motivation): black under a coloured line; dash = preview from the destination
-// Range / charisma zone (dashed: the range planned from the destination)
-function strokeZone(keys, center, color, dash = null) {
-  // one smooth contour around the hexes (KBRules.zoneLoops), a faint veil, an inner glow from the rim, dark under-line, crisp rim
-  const dirIdx = KBRules.DIRS.map(([dq, dr]) => SEGMENT_EDGE_DIRS.findIndex(([a, b]) => a === dq && b === dr));
-  const edgeOf = (q, r, d) => {
-    const { x, y } = hexToPixel(q, r);
-    const c = hexCorners(x, y), i = dirIdx[d];
-    return [[c[i].x, c[i].y], [c[(i + 1) % 6].x, c[(i + 1) % 6].y]];
-  };
-  const loops = KBRules.zoneLoops(keys, `${center.q},${center.r}`, edgeOf, 3);
-  if (!loops.length) return;
-  const rgb = color.startsWith('#') ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)) : [255, 255, 255];
-  const col = (a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
-  const path = new Path2D();
-  for (const l of loops) { path.moveTo(l[0][0], l[0][1]); for (let i = 1; i < l.length; i++) path.lineTo(l[i][0], l[i][1]); path.closePath(); }
-  // a light fill of the zone's colour and its name on the rim; shots = one solid golden line, charisma = blue dashes
-  const k = Math.max(1, 1 / zoom);
-  const charisma = color === '#6ebeff';
-  ctx.save();
-  // inner glow: wide strokes clipped to the inside of the zone, the colour fading from the rim inward (middle stays clear)
-  ctx.save();
-  ctx.clip(path, 'evenodd');
-  const band = HEX_SIZE * (dash ? 0.7 : 1.2);
-  for (let i = 8; i >= 1; i--) { ctx.strokeStyle = col((dash ? 0.005 : 0.011)); ctx.lineWidth = band * 2 * i / 8; ctx.stroke(path); }
-  ctx.restore();
-  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
-  ctx.save();
-  ctx.shadowColor = col(0.8); ctx.shadowBlur = dash ? 6 : 10;
-  ctx.strokeStyle = col(dash ? 0.12 : 0.22); ctx.lineWidth = (dash ? 6 : 9) * k; ctx.stroke(path);
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = (dash ? 4 : 6) * k; ctx.stroke(path);
-  if (charisma || dash) {
-    ctx.setLineDash((charisma ? [9, 7] : [6, 8]).map((d) => d * k));
-    ctx.strokeStyle = col(dash ? 0.85 : 0.98); ctx.lineWidth = (dash ? 1.8 : 2.4) * k; ctx.stroke(path);
-  } else {
-    ctx.strokeStyle = col(0.98); ctx.lineWidth = 3 * k; ctx.stroke(path);
-  }
-  if (!dash) {
-    let top = null;
-    for (const l of loops) for (const pt of l) if (!top || pt[1] < top[1]) top = pt;
-    if (top) {
-      const text = charisma ? '⚑ CHARISME' : '◎ PORTÉE DE TIR';
-      ctx.font = `800 ${10 * k}px "Zen Kaku Gothic New", "Segoe UI", sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.setLineDash([]);
-      ctx.lineWidth = 3 * k; ctx.strokeStyle = 'rgba(0,0,0,0.85)'; ctx.strokeText(text, top[0], top[1] - 8 * k);
-      ctx.fillStyle = col(0.95); ctx.fillText(text, top[0], top[1] - 8 * k);
-    }
-  }
-  ctx.restore();
-}
-
-// ---- path drawing (2D): smoothed trails, black outline, arrow at the end ----
-// Smooth curve through the hex centres (quadratic segments between the midpoints)
-function traceSmooth(c2d, pts) {
-  c2d.beginPath();
-  c2d.moveTo(pts[0].x, pts[0].y);
-  if (pts.length === 2) { c2d.lineTo(pts[1].x, pts[1].y); return; }
-  for (let i = 1; i < pts.length - 1; i++) {
-    const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
-    c2d.quadraticCurveTo(pts[i].x, pts[i].y, i === pts.length - 2 ? pts[i + 1].x : mx, i === pts.length - 2 ? pts[i + 1].y : my);
-  }
-}
-// opts: { color, width, alpha, dash, arrow, outline, glow, beads, subtle }
-//   glow: selected unit — soft halo in the path colour, bright core, beads on the hexes it walks through
-//   subtle: other units — thin, faint, no outline, a dot at the destination instead of an arrow head
-// Chaikin corner cutting: rounded bends with a large radius, ends kept
-function chaikin(pts, iters = 3) {
-  let out = pts;
-  for (let k = 0; k < iters && out.length > 2; k++) {
-    const nx = [out[0]];
-    for (let i = 0; i < out.length - 1; i++) {
-      const a = out[i], b = out[i + 1];
-      nx.push({ x: a.x * 0.75 + b.x * 0.25, y: a.y * 0.75 + b.y * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, y: a.y * 0.25 + b.y * 0.75 });
-    }
-    nx.push(out[out.length - 1]);
-    out = nx;
-  }
-  return out;
-}
-// Selected unit's trail, in the spirit of Humankind: a thick white line with rounded bends, a soft dark shadow and a
-// faint halo in the player's colour, round ends, no arrow; badge: number drawn in a white disc at the end
-function drawHKTrail(c2d, pts, { color = '#fff', width = 5, alpha = 1, dash = null, badge = null } = {}) {
-  const sm = chaikin(pts);
-  const line = () => { c2d.beginPath(); sm.forEach((p, i) => (i ? c2d.lineTo(p.x, p.y) : c2d.moveTo(p.x, p.y))); };
-  const core = Math.max(5, width * 1.25);
-  c2d.save();
-  c2d.lineCap = 'round'; c2d.lineJoin = 'round';
-  c2d.setLineDash([]);
-  c2d.globalAlpha = alpha * 0.3; c2d.strokeStyle = color; c2d.lineWidth = core * 3; line(); c2d.stroke();
-  c2d.globalAlpha = alpha * 0.4; c2d.strokeStyle = '#000'; c2d.lineWidth = core + 4;
-  c2d.shadowColor = 'rgba(0,0,0,0.6)'; c2d.shadowBlur = 6; c2d.shadowOffsetY = 2; line(); c2d.stroke();
-  c2d.shadowBlur = 0; c2d.shadowOffsetY = 0;
-  c2d.globalAlpha = alpha; c2d.strokeStyle = '#fbfaf6'; c2d.lineWidth = core; c2d.setLineDash(dash || []); line(); c2d.stroke();
-  c2d.setLineDash([]);
-  if (badge != null) {
-    const e = pts[pts.length - 1], R = Math.max(9, HEX_SIZE * 0.2);
-    c2d.globalAlpha = 1;
-    c2d.shadowColor = 'rgba(0,0,0,0.5)'; c2d.shadowBlur = 5; c2d.shadowOffsetY = 2;
-    c2d.beginPath(); c2d.arc(e.x, e.y, R, 0, Math.PI * 2); c2d.fillStyle = '#fff'; c2d.fill();
-    c2d.shadowBlur = 0; c2d.shadowOffsetY = 0;
-    c2d.beginPath(); c2d.arc(e.x, e.y, R * 0.8, 0, Math.PI * 2); c2d.lineWidth = 2; c2d.strokeStyle = '#1a1a1a'; c2d.stroke();
-    c2d.fillStyle = '#1a1a1a'; c2d.font = `bold ${Math.round(R * 1.05)}px sans-serif`; c2d.textAlign = 'center'; c2d.textBaseline = 'middle';
-    c2d.fillText(String(badge), e.x, e.y + 1);
-  }
-  c2d.restore();
-}
-
-function drawTrail(c2d, pts, { color = '#fff', width = 4, alpha = 1, dash = null, arrow = true, outline = true, glow = false, beads = false, subtle = false, badge = null } = {}) {
-  if (!pts || pts.length < 2) return;
-  if (glow) { drawHKTrail(c2d, pts, { color, width, alpha, dash, badge: badge ?? (arrow ? 1 : null) }); return; }
-  let dot = false;
-  if (subtle) { width = Math.min(width, 2.5); alpha = Math.min(alpha, 0.4); outline = false; dot = arrow; arrow = false; }
-  c2d.save();
-  c2d.globalAlpha = alpha;
-  c2d.lineCap = 'round'; c2d.lineJoin = 'round';
-  const a = pts[pts.length - 2], b = pts[pts.length - 1];
-  const ang = Math.atan2(b.y - a.y, b.x - a.x);
-  const head = Math.max(subtle ? 7 : 10, width * 2.8);
-  // stop the line under the arrow head
-  const cut = arrow ? [...pts.slice(0, -1), { x: b.x - Math.cos(ang) * head * 0.55, y: b.y - Math.sin(ang) * head * 0.55 }] : pts;
-  if (glow) {
-    c2d.save();
-    c2d.shadowColor = color; c2d.shadowBlur = width * 4;
-    c2d.strokeStyle = color; c2d.globalAlpha = alpha * 0.35; c2d.lineWidth = width + 9; c2d.setLineDash([]);
-    traceSmooth(c2d, cut); c2d.stroke();
-    c2d.restore();
-  }
-  if (outline) { c2d.strokeStyle = 'rgba(0,0,0,0.85)'; c2d.lineWidth = width + 3; c2d.setLineDash(dash || []); traceSmooth(c2d, cut); c2d.stroke(); }
-  c2d.strokeStyle = color; c2d.lineWidth = width; c2d.setLineDash(dash || []); traceSmooth(c2d, cut); c2d.stroke();
-  if (glow) { c2d.strokeStyle = 'rgba(255,255,255,0.55)'; c2d.lineWidth = Math.max(1, width * 0.3); traceSmooth(c2d, cut); c2d.stroke(); }
-  c2d.setLineDash([]);
-  if (beads) {
-    for (let i = 1; i < pts.length - 1; i++) {
-      c2d.beginPath(); c2d.arc(pts[i].x, pts[i].y, width * 0.75, 0, Math.PI * 2);
-      c2d.fillStyle = '#fff'; c2d.fill();
-      c2d.lineWidth = 1.5; c2d.strokeStyle = color; c2d.stroke();
-    }
-  }
-  if (dot) {
-    const e = pts[pts.length - 1];
-    c2d.beginPath(); c2d.arc(e.x, e.y, width * 1.6, 0, Math.PI * 2);
-    c2d.fillStyle = color; c2d.fill();
-    c2d.lineWidth = 1; c2d.strokeStyle = 'rgba(0,0,0,0.6)'; c2d.stroke();
-  }
-  if (arrow) {
-    // rounded chevron head
-    const w = 0.55;
-    c2d.beginPath();
-    c2d.moveTo(b.x, b.y);
-    c2d.lineTo(b.x - head * Math.cos(ang - w), b.y - head * Math.sin(ang - w));
-    c2d.quadraticCurveTo(b.x - head * 0.55 * Math.cos(ang), b.y - head * 0.55 * Math.sin(ang), b.x - head * Math.cos(ang + w), b.y - head * Math.sin(ang + w));
-    c2d.closePath();
-    if (glow) { c2d.shadowColor = color; c2d.shadowBlur = width * 3; }
-    c2d.fillStyle = color; c2d.fill();
-    c2d.shadowBlur = 0;
-    if (outline) { c2d.strokeStyle = 'rgba(0,0,0,0.85)'; c2d.lineWidth = 1.5; c2d.stroke(); }
-  }
-  c2d.restore();
-}
-// Stance change ahead on a hex of the selected unit's path: a round seal on the path itself (ring in the path colour,
-// disc in the stance colour, pictogram)
-function drawStanceStep(c2d, q, r, stance, ring = '#fff', grey = false, onUnit = false) {
-  const p0 = hexToPixel(q, r);
-  const p = onUnit ? { x: p0.x + HEX_SIZE * 0.52, y: p0.y - HEX_SIZE * 0.42 } : p0;
-  const R = HEX_SIZE * 0.3;
-  c2d.save();
-  if (grey) { c2d.filter = 'grayscale(1)'; ring = '#9a9a9a'; }
-  if (onUnit) c2d.globalAlpha = 1;
-  c2d.shadowColor = ring; c2d.shadowBlur = R * 0.9;
-  c2d.beginPath(); c2d.arc(p.x, p.y, R + 3, 0, Math.PI * 2);
-  c2d.fillStyle = ring; c2d.fill();
-  c2d.shadowBlur = 0;
-  c2d.beginPath(); c2d.arc(p.x, p.y, R, 0, Math.PI * 2);
-  c2d.fillStyle = (STANCE_STYLE[stance] || {}).c || '#444'; c2d.fill();
-  c2d.lineWidth = 1.5; c2d.strokeStyle = 'rgba(0,0,0,0.8)'; c2d.stroke();
-  drawStanceIcon(c2d, stance, p.x, p.y, R * 1.3);
-  c2d.restore();
-}
-window.drawTrail = drawTrail;
-window.drawStanceStep = drawStanceStep;
-
-// Draws a march: this turn's part like a route, the next turns fainter, a numbered marker where each turn ends
-function drawMarchPath(ctx, path, turnEnds, { color = '#fff', alpha = 1, label = null, numbers = true, width = 4, glow = false, subtle = false } = {}) {
-  if (!path || path.length < 2) return;
-  const pts = path.map(([q, r]) => hexToPixel(q, r));
-  const first = Math.max(0, turnEnds && turnEnds.length ? turnEnds[0] : pts.length - 1);
-  ctx.save();
-  // the selected unit (glow): white trail, the next turns fainter, a white numbered disc where each turn ends
-  const hk = glow || (color === '#9a9a9a' && !subtle);
-  if (first < pts.length - 1) {
-    if (hk) drawHKTrail(ctx, pts.slice(first), { color, width: width * 0.85, alpha: alpha * 0.5 });
-    else drawTrail(ctx, pts.slice(first), { color: '#b4b4b4', width: Math.max(2.5, width - 1.5), alpha: alpha * 0.85, dash: [2, 9], arrow: true, subtle });
-  }
-  if (first > 0) {
-    if (hk) drawHKTrail(ctx, pts.slice(0, first + 1), { color, width, alpha });
-    else drawTrail(ctx, pts.slice(0, first + 1), { color, width, alpha, arrow: first === pts.length - 1, subtle });
-  }
-  ctx.globalAlpha = alpha;
-  ctx.font = `bold ${Math.round(HEX_SIZE * 0.3)}px 'Dela Gothic One', 'Zen Kaku Gothic New', sans-serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (numbers) (turnEnds || []).forEach((idx, n) => {
-    if (idx <= 0) return;
-    const p = pts[idx], R = Math.max(9, HEX_SIZE * 0.2);
-    ctx.save();
-    ctx.globalAlpha = 1;
-    ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 5; ctx.shadowOffsetY = 2;
-    ctx.beginPath(); ctx.arc(p.x, p.y, R, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
-    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
-    ctx.beginPath(); ctx.arc(p.x, p.y, R * 0.8, 0, Math.PI * 2); ctx.lineWidth = 2; ctx.strokeStyle = '#1a1a1a'; ctx.stroke();
-    ctx.fillStyle = '#1a1a1a'; ctx.font = `bold ${Math.round(R * 1.05)}px sans-serif`;
-    ctx.fillText(String(n + 1), p.x, p.y + 1);
-    ctx.restore();
-  });
-  if (label) {
-    const pe = pts[pts.length - 1];
-    ctx.font = `bold ${Math.round(HEX_SIZE * 0.32)}px 'Zen Kaku Gothic New', sans-serif`;
-    const w = ctx.measureText(label).width + 12;
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
-    ctx.fillRect(pe.x - w / 2, pe.y - HEX_SIZE * 0.85, w, HEX_SIZE * 0.42); ctx.strokeRect(pe.x - w / 2, pe.y - HEX_SIZE * 0.85, w, HEX_SIZE * 0.42);
-    ctx.fillStyle = '#000'; ctx.fillText(label, pe.x, pe.y - HEX_SIZE * 0.64);
-  }
-  ctx.restore();
-}
-
 // Standing marches of my units: the rest of their route, faint, numbered by turn for the selected unit
 function marchPaths() {
   const planned = new Map();
@@ -2037,76 +938,6 @@ window.selectedMarch = () => {
   const ends = marchEnds(m.u, m.path);
   return { path: m.path, ends: [0, ...ends], turns: ends.length + (m.planned ? 1 : 0) };
 };
-
-function drawMarches(ctx, selectedOnly) {
-  for (const { u, path, planned } of marchPaths()) {
-    if (!!(selectedUnit && selectedUnit.id === u.id) !== selectedOnly) continue;
-    const sel = selectedUnit && selectedUnit.id === u.id;
-    const ends = marchEnds(u, path);
-    const turns = ends.length + (planned ? 1 : 0);
-    drawMarchPath(ctx, path, [0, ...ends], { color: '#9a9a9a', alpha: sel ? 1 : 0.5, width: sel ? 4 : 3, subtle: !sel, numbers: sel, label: sel ? `Marche · ${turns} tour${turns > 1 ? 's' : ''}` : null });
-  }
-}
-
-function drawRoutePreview(ctx) {
-  const unit = selectedUnit;
-  if (!unit || !unit.isMine) return;
-  const sim = !!(window.KBSim && KBSim.active());
-  const hk = hoveredHex && traceActive() ? hexNode(unit, hoveredHex) : null;
-  const mp = hk && !movableTiles.has(hk) ? marchPlanFor(unit, hoveredHex.q, hoveredHex.r) : null;
-  if (mp) {
-    const confirm = pendingMarch && pendingMarch.unitId === unit.id && pendingMarch.key === hk;
-    drawMarchPath(ctx, mp.path, mp.turnEnds, { color: getPlayerColor(myId) || '#fff', alpha: 0.95, glow: true, label: marchLabel(mp) });
-    return;
-  }
-  const info = sim ? KBSim.routeInfo() : routeInfo();
-  if (!info) return;
-  const wps = info.waypoints || [];
-  let res = null;
-  if (hk && movableTiles.has(hk)) res = sim ? KBSim.pathTo(unit, hk) : extendRoute(seqRoute(unit), hk);
-  else if (wps.length) res = sim ? KBSim.routePath() : seqRoute(unit);
-  if (!res || res.path.length < 2) return;
-  const pts = res.path.map(([q, r]) => hexToPixel(q, r));
-  drawTrail(ctx, pts, { color: getPlayerColor(myId) || '#fff', width: 5, alpha: 0.95, glow: true, beads: true });
-  ctx.save();
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  ctx.font = `bold ${Math.round(HEX_SIZE * 0.32)}px 'Zen Kaku Gothic New', sans-serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  (res.costs || []).forEach((c, i) => {
-    if (!i) return;
-    const p = pts[i];
-    ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(p.x, p.y + HEX_SIZE * 0.42, HEX_SIZE * 0.2, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.fillText(fmtSpeed(c), p.x, p.y + HEX_SIZE * 0.43);
-  });
-  wps.forEach(([q, r], i) => {
-    const p = hexToPixel(q, r);
-    ctx.fillStyle = '#D8352A'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(p.x, p.y, HEX_SIZE * 0.24, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.fillText(String(i + 1), p.x, p.y + 1);
-  });
-  const pe = pts[pts.length - 1];
-  const label = `${fmtSpeed(res.cost)} / ${fmtSpeed(info.budget)}`;
-  const w = ctx.measureText(label).width + 12;
-  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
-  ctx.fillRect(pe.x - w / 2, pe.y - HEX_SIZE * 0.85, w, HEX_SIZE * 0.42); ctx.strokeRect(pe.x - w / 2, pe.y - HEX_SIZE * 0.85, w, HEX_SIZE * 0.42);
-  ctx.fillStyle = '#000'; ctx.fillText(label, pe.x, pe.y - HEX_SIZE * 0.64);
-  ctx.restore();
-}
-
-function drawApproachPreview(ctx) {
-  if (!selectedUnit || !hoveredHex || (window.KBSim && KBSim.active())) return;
-  const a = approachAt(`${hoveredHex.q},${hoveredHex.r}`);
-  if (!a) return;
-  const pts = a.path.map(([q, r]) => hexToPixel(q, r));
-  const tgt = hexToPixel(hoveredHex.q, hoveredHex.r);
-  const pe = pts[pts.length - 1];
-  drawTrail(ctx, pts, { color: getPlayerColor(myId) || '#fff', width: 4.5, alpha: 0.9, glow: true, arrow: false });
-  drawTrail(ctx, [pe, tgt], { color: '#D8352A', width: 4, alpha: 0.9, dash: (selectedUnit.range || 1) > 1 ? [3, 7] : null });
-  ctx.save();
-  ctx.fillStyle = '#D8352A'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(pe.x, pe.y, HEX_SIZE * 0.18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.restore();
-}
 
 // Hexes of the map a shooter on (q, r) can hit: distance within its range, +1 per level above the target, -1 below
 // (on the wall walk above a gate, from the height of the wall)
@@ -2311,11 +1142,6 @@ function renderUnitList() {
     div.onclick = () => {
       if (u.q === null) return;
       selectUnit(u);
-      // Pan camera to unit
-      const { x, y } = hexToPixel(u.q, u.r);
-      camX = -x * zoom;
-      camY = -y * zoom;
-      render();
     };
     list.appendChild(div);
   }
@@ -2367,57 +1193,9 @@ function setToolbarTool(tool) {
   if (btn) btn.classList.add('active');
 }
 
-function setGridOpacity(val) {
-  gridOpacity = parseFloat(val);
-  render();
-}
-
-function setGridThickness(val) {
-  gridThickness = parseFloat(val);
-  render();
-}
-
-function setGridColor(rgb) {
-  gridColorRGB = rgb;
-  document.querySelectorAll('.grid-color-swatch').forEach(s => s.classList.remove('active'));
-  document.querySelectorAll(`.grid-color-swatch[data-rgb="${rgb}"]`).forEach(s => s.classList.add('active'));
-  render();
-}
-
-function toggleToolPopup(id) {
-  const popup = document.getElementById(id);
-  const btn = popup.previousElementSibling;
-  const isVisible = popup.classList.toggle('visible');
-  btn.classList.toggle('active', isVisible);
-}
-
-function toggleGridSubmenu() {
-  const sub = document.getElementById('grid-submenu');
-  const btn = document.getElementById('tool-grid-group');
-  const isVisible = sub.classList.toggle('visible');
-  btn.classList.toggle('active', isVisible);
-  if (!isVisible) {
-    document.querySelectorAll('#grid-submenu .tool-popup').forEach(p => p.classList.remove('visible'));
-    document.querySelectorAll('#grid-submenu .tool-btn').forEach(b => b.classList.remove('active'));
-  }
-}
-
 function toggleTerrain() {
   showTerrain = !showTerrain;
   document.getElementById('tool-terrain').classList.toggle('active', showTerrain);
-  render();
-}
-
-function toggleWeakness() {
-  showWeakness = !showWeakness;
-  const b = document.getElementById('tool-weakness');
-  if (b) b.classList.toggle('active', showWeakness);
-  render();
-}
-
-function toggleCoords() {
-  showCoords = !showCoords;
-  document.getElementById('tool-coords').classList.toggle('active', showCoords);
   render();
 }
 
@@ -2439,38 +1217,6 @@ function showTurnPopup(name, sub, color) {
 function togglePing() {
   pingMode = !pingMode;
   document.getElementById('tool-ping').classList.toggle('active', pingMode);
-  canvas.style.cursor = pingMode ? 'crosshair' : '';
-}
-
-function drawPings(ctx) {
-  const now = performance.now();
-  const DURATION = 1800;
-  for (let i = activePings.length - 1; i >= 0; i--) {
-    const p = activePings[i];
-    const elapsed = now - p.startTime;
-    if (elapsed > DURATION) { activePings.splice(i, 1); continue; }
-    const t = elapsed / DURATION;
-    const { x, y } = hexToPixel(p.q, p.r);
-    const maxR = HEX_SIZE * 1.2;
-    const radius = maxR * t;
-    const alpha = 1 - t;
-    ctx.save();
-    ctx.strokeStyle = p.color;
-    ctx.lineWidth = 3;
-    ctx.globalAlpha = alpha;
-    ctx.beginPath();
-    ctx.arc(x, y, radius, 0, Math.PI * 2);
-    ctx.stroke();
-    // 2ème anneau décalé
-    const radius2 = maxR * Math.max(0, t - 0.3);
-    if (radius2 > 0) {
-      ctx.beginPath();
-      ctx.arc(x, y, radius2, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-  if (activePings.length > 0) requestAnimationFrame(() => render());
 }
 
 function showInitiativeModal(rolls, turnOrder, turn) {
@@ -2849,8 +1595,8 @@ function onReplayChunk(data) {
       notify('Replay trop volumineux pour le stockage local : téléchargez-le.');
       return;
     }
-    if (win && !win.closed) win.location.href = '/replay.html?local=1';
-    else if (!window.open('/replay.html?local=1', '_blank')) notify('Le navigateur a bloqué l\'ouverture du replay : autorisez les fenêtres pour ce site, ou téléchargez-le.');
+    if (win && !win.closed) win.location.href = '/replay3d.html?local=1';
+    else if (!window.open('/replay3d.html?local=1', '_blank')) notify('Le navigateur a bloqué l\'ouverture du replay : autorisez les fenêtres pour ce site, ou téléchargez-le.');
   }
 }
 
@@ -3217,33 +1963,6 @@ function buildSegmentTooltip(segType) {
   return html;
 }
 
-function distPointToSegment(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px - ax, py - ay);
-  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
-  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
-}
-
-function getNearestSegment(worldX, worldY) {
-  const threshold = HEX_SIZE * 0.25;
-  let best = null, bestDist = threshold;
-  for (const [edgeKey, segType] of Object.entries(segmentData)) {
-    const parts = edgeKey.split('|');
-    const [q1, r1] = parts[0].split(',').map(Number);
-    const [q2, r2] = parts[1].split(',').map(Number);
-    const dq = q2 - q1, dr = r2 - r1;
-    const dirIdx = SEGMENT_EDGE_DIRS.findIndex(([d0, d1]) => d0 === dq && d1 === dr);
-    if (dirIdx === -1) continue;
-    const { x: cx, y: cy } = hexToPixel(q1, r1);
-    const corners = hexCorners(cx, cy);
-    const c1 = corners[dirIdx], c2 = corners[(dirIdx + 1) % 6];
-    const d = distPointToSegment(worldX, worldY, c1.x, c1.y, c2.x, c2.y);
-    if (d < bestDist) { bestDist = d; best = segType; }
-  }
-  return best;
-}
-
 function showTerrainTooltip(content, e) {
   const tt = document.getElementById('terrain-tooltip');
   if (!tt) return;
@@ -3507,31 +2226,18 @@ function enterDeployMode() {
   mode = 'deploy';
   setMode('deploy');
   document.getElementById('sidebar-title').textContent = 'Déploiement';
-  if (deployState.startingZone) {
-    const { x, y } = hexToPixel(deployState.startingZone.q, deployState.startingZone.r);
-    if (cameraPlaced) smoothPanTo(x, y, 600);
-    else { camX = -x * zoom; camY = -y * zoom; }
-    if (window.view3d && window.view3d.active) focusDeployZone(true);
-    cameraPlaced = true;
-  }
+  if (deployState.startingZone) focusDeployZone(true);
 }
 
-// Brings the deployment zone into view (2D and 3D) when it is off screen, or always with force
+// Brings the deployment zone into view when it is off screen, or always with force
 function focusDeployZone(force = false) {
   const z = deployState?.startingZone;
   if (!z || z.q == null) return;
   const v3 = window.view3d && window.view3d.active ? window.view3d : null;
-  if (v3) {
-    if (!force && v3.hexOnScreen(z.q, z.r)) return;
-    v3.focusHex(z.q, z.r);
-    if (v3.pingHex) v3.pingHex(z.q, z.r, '#8cff5a');
-    return;
-  }
-  const { x, y } = hexToPixel(z.q, z.r);
-  const sx = x * zoom + camX + canvas.width / 2, sy = y * zoom + camY + canvas.height / 2;
-  const mx = canvas.width * 0.12, my = canvas.height * 0.12;
-  if (!force && sx > mx && sx < canvas.width - mx && sy > my && sy < canvas.height - my) return;
-  smoothPanTo(x, y, 600);
+  if (!v3) return;
+  if (!force && v3.hexOnScreen(z.q, z.r)) return;
+  v3.focusHex(z.q, z.r);
+  if (v3.pingHex) v3.pingHex(z.q, z.r, '#8cff5a');
 }
 
 function initGame() {
@@ -3614,12 +2320,6 @@ function wsDispatch(event, data) {
       document.getElementById('top-current-player').textContent =
         data.phase === 'deployment' ? 'Déploiement en cours' : data.currentPlayerId === myId ? 'Votre manche' : `Manche de : ${currPlayer?.name || '?'}`;
       document.getElementById('top-phase').textContent = isSpectator ? 'Spectateur' : data.phase === 'battle' ? 'Bataille' : data.phase === 'deployment' ? 'Déploiement' : data.phase === 'ended' ? 'Terminée' : '';
-      if (!cameraPlaced && data.units.length) {
-        const focus = data.units.find(u => u.isMine && u.isGeneral) || data.units[0];
-        const { x, y } = hexToPixel(focus.q, focus.r);
-        camX = -x * zoom; camY = -y * zoom;
-        cameraPlaced = true;
-      }
       document.getElementById('sidebar-title').textContent = isSpectator ? 'Spectateur'
         : data.currentPlayerId === myId ? 'Votre manche' : `Manche de ${currPlayer?.name || '?'}`;
 
@@ -3659,7 +2359,7 @@ function wsDispatch(event, data) {
           const ptpSub = `Tour ${ptp.turn} · Manche ${ptp.manche || 1}`;
           if (ptp.playerId === myId) {
             const myGeneral = gameState?.units?.find(u => u.playerId === myId && u.isGeneral);
-            if (myGeneral) { const { x, y } = hexToPixel(myGeneral.q, myGeneral.r); smoothPanTo(x, y); }
+            if (myGeneral) focusHex(myGeneral.q, myGeneral.r);
             const canAct = gameState?.units?.some(u => u.playerId === myId && (u.speedRemaining > 0 || !u.hasAttacked));
             if (canAct) showTurnPopup(ptpName, ptpSub, ptpColor);
           } else {
@@ -3712,10 +2412,7 @@ function wsDispatch(event, data) {
     }
     case 'defense_request': {
       showDefenseRequest(data);
-      if (data.targetQ != null && data.targetR != null) {
-        const { x, y } = hexToPixel(data.targetQ, data.targetR);
-        smoothPanTo(x, y, 700);
-      }
+      if (data.targetQ != null && data.targetR != null) focusHex(data.targetQ, data.targetR);
       break;
     }
     case 'waiting_defense': {
@@ -3741,8 +2438,6 @@ function wsDispatch(event, data) {
     case 'ambush': {
       const mine = data.byPlayerId === myId;
       notify(mine ? 'Embuscade ! Une de vos unités cachées a surpris l\'ennemi.' : 'Embuscade ! Votre unité est tombée sur un ennemi caché.', mine ? 'success' : 'error');
-      activePings.push({ q: data.q, r: data.r, color: '#ff4020', startTime: performance.now() });
-      render();
       break;
     }
     case 'attack_preview':
@@ -3752,8 +2447,6 @@ function wsDispatch(event, data) {
       const who = gameState?.players.find(p => p.id === data.owner);
       notify(`${who?.name || '?'} s'empare de ${data.name}.`, data.owner === myId ? 'success' : 'info');
       if (gameState) { const o = (gameState.objectives || []).find(x => x.id === data.objectiveId); if (o) o.owner = data.owner; }
-      activePings.push({ q: data.q, r: data.r, color: who?.color || '#ffd700', startTime: performance.now() });
-      render();
       break;
     }
     case 'time_change':
@@ -3789,11 +2482,6 @@ function wsDispatch(event, data) {
     case 'chat_message':
       appendChatMessage({ authorName: data.authorName, text: data.text, isMine: data.authorId === myId, authorId: data.authorId, isSpectator: data.isSpectator });
       break;
-    case 'ping': {
-      activePings.push({ q: data.q, r: data.r, color: data.color || '#ffd700', startTime: performance.now() });
-      render();
-      break;
-    }
     case 'presence':
       applyPresence(data);
       break;
@@ -3837,7 +2525,6 @@ window.gameBridge = {
   get state() { return gameState; },
   get displayHour() { return displayHour(); },
   get roomCode() { return roomCode; },
-  frameHexes2D,
   setHourOverride(h) { hourOverride = h; renderTopInfo(); if (window.view3d) window.view3d.markDirty(); },
   get clockMoving() { return clockMoving(); },
   get mapDoc() { return mapDoc; },
@@ -3870,8 +2557,6 @@ window.gameBridge = {
   unitAnimations,
   ANIM_STEP_MS,
   stanceIcons,
-  unitTokenImages,
-  generalTokenImages,
   getGeneralIdForUnit,
   getPlayerColor,
   hexFacingClient,
@@ -3914,15 +2599,9 @@ window.gameBridge = {
     if (showTerrain && hex && e) showTerrainTooltip(buildTerrainTooltip(terrainData[`${hex.q},${hex.r}`] || 'plain'), e);
     else hideTerrainTooltip();
   },
-  redraw2D() { resizeCanvas(); },
-  panToHex(q, r) { const p = hexToPixel(q, r); smoothPanTo(p.x, p.y); },
-  // Viewport pixels of a hex centre in the active view (2D canvas or 3D)
+  // Viewport pixels of a hex centre in the 3D view
   hexScreen(q, r) {
-    if (window.view3d && window.view3d.active && window.view3d.hexScreen) return window.view3d.hexScreen(q, r);
-    const p = hexToPixel(q, r);
-    const rect = canvas.getBoundingClientRect();
-    const x = rect.left + canvas.width / 2 + camX + p.x * zoom, y = rect.top + canvas.height / 2 + camY + p.y * zoom;
-    return { x, y, visible: x > rect.left - 40 && x < rect.right + 40 && y > rect.top - 40 && y < rect.bottom + 40 };
+    return window.view3d && window.view3d.hexScreen ? window.view3d.hexScreen(q, r) : { x: 0, y: 0, visible: false };
   },
   setUnitFacing(unit, f) { setUnitFacing(unit, f); },
   setUnitStance(unit, s) { setUnitStance(unit, s); },
@@ -3932,12 +2611,6 @@ window.gameBridge = {
   orientCosts() { const S = KBRules.RULES.simultaneous || {}; return { facing: S.facingCost ?? 1, stance: S.stanceCost ?? 1 }; },
   stanceChoices() { return stanceList.map((id) => { const st = stanceStyle(id); return { id, svg: st.svg, color: st.c, name: st.name }; }); },
   stanceIconSvg(id, size, color) { return stanceIconSvg(id, size, color); },
-  hexOnScreen2D(q, r, margin = 0.12) {
-    const p = hexToPixel(q, r);
-    const sx = canvas.width / 2 + camX + p.x * zoom, sy = canvas.height / 2 + camY + p.y * zoom;
-    const mx = canvas.width * margin, my = canvas.height * margin;
-    return sx >= mx && sx <= canvas.width - mx && sy >= my && sy <= canvas.height - my;
-  },
   // Path preview through the waypoints: { path (origin included), costs (cumulative), cost } or null
   pathTo(unit, tq, tr) {
     const k = typeof tq === 'string' ? tq : hexNode(unit, { q: tq, r: tr });
@@ -3983,5 +2656,4 @@ window.gameBridge = {
 };
 
 // Init
-resizeCanvas();
 initGame();

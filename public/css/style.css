@@ -635,11 +635,6 @@ body {
   background: #0a0604;
 }
 
-#game-canvas {
-  display: block;
-  cursor: default;
-}
-
 #sidebar {
   position: absolute;
   right: 0;

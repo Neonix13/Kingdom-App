@@ -1,7 +1,7 @@
 // Tutorial coach: step-by-step overlay for the scripted tutorial battle (server: game/bots/tutorial.js).
 // Starts when room_update says { tutorial: true }. Steps advance on real game events (window.gameEventHooks)
-// and on the client state (window.gameBridge), so it works the same in the 2D and the 3D view: it never uses
-// canvas coordinates, it highlights DOM elements, names hex coordinates and pings hexes (visible in both views).
+// and on the client state (window.gameBridge): it never uses screen coordinates, it highlights DOM elements, names
+// hex coordinates and pings hexes.
 // Hints for the 3D view: window 'tutorial_hint' CustomEvent { stepId, hexes: [{q, r}], unitIds } (also window.tutorialHint).
 (function () {
   'use strict';
@@ -57,8 +57,8 @@
     },
     {
       id: 'select', title: 'Sélectionner une unité',
-      text: () => `Cliquez sur vos <b>Soldats</b> ${at(unitOf('soldats'))}, sur la carte ou dans la liste des unités (à gauche).<br><span class="text-muted">En vue 2D, le bouton <b>Coordonnées</b> (menu ☰ en haut à droite, « Outils et réglages ») les affiche sur chaque case.</span>`,
-      highlight: ['#unit-list', '#tool-coords'], hexes: () => [unitOf('soldats')],
+      text: () => `Cliquez sur vos <b>Soldats</b> ${at(unitOf('soldats'))}, sur la carte ou dans la liste des unités (à gauche).`,
+      highlight: ['#unit-list'], hexes: () => [unitOf('soldats')],
       done: (f) => f.selected,
     },
     {
@@ -268,7 +268,7 @@
     return hexes;
   }
 
-  // Ping the hexes of a step once (pings are drawn by both the 2D and the 3D view)
+  // Ping the hexes of a step once (drawn by the 3D view)
   function pingStep(step, hexes) {
     if (!hexes.length || progress.pinged[step.id] || typeof KBNet === 'undefined') return;
     const s = state();

@@ -1,8 +1,7 @@
-// Battle HUD (style D) shown over the 3D view and the 2D canvas. It is a presentation layer only: the legacy sidebar, top bar and buttons
+// Battle HUD (style D) shown over the 3D view. It is a presentation layer only: the legacy sidebar, top bar and buttons
 // stay in the DOM (hidden) and keep their logic in game.js / simultaneous.js / tutorial.js; the HUD reads the bridge state
 // and those elements, and forwards every click to the legacy control, so the rules live in one place.
 import { createCombatSplash } from './combatSplash.js';
-import { attackTipHtml } from './attackTip.js';
 import { createGameOver } from './gameOver.js';
 export const KANJI = { pietaille: '卒', soldats: '兵', phalange: '盾', lancier: '槍', espion: '諜', assassin: '刺', cavalier_leger: '騎', cavalier_lourd: '騎', archer: '弓', archer_elite: '弓', batisseurs: '工', char: '車' };
 const CAM_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract', 'PageUp', 'PageDown']);
@@ -13,7 +12,7 @@ const ACTIONS = [
   { id: 'btn-facing', key: 'KeyO', hint: 'O', label: 'Orienter', cls: '' },
 ];
 const MIRRORS = [
-  ['#unit-list', '.hud-roster'], ['#tool-coords', '[data-hud=tools]'], ['#selected-unit-detail', '.hud-card'],
+  ['#unit-list', '.hud-roster'], ['#selected-unit-detail', '.hud-card'],
   ['#stance-panel', '.hud-stancebar'], ['#btn-end-turn-center', '.hud-seal'], ['#btn-end-turn-global', '.hud-seal'],
   ['#btn-attack', '[data-act=btn-attack]'], ['#top-time', '.hud-banner .hud-sub'], ['#top-scores', '.hud-scores'],
 ];
@@ -95,7 +94,6 @@ export function mountBattleHud(bridge, view) {
       <div class="hud-scores"></div>
       <div class="hud-timer"></div>
       <div class="hud-group" role="group" aria-label="Vue">
-        <button class="hud-ibtn" data-hud="2d" title="Passer en vue 2D" aria-label="Passer en vue 2D">2D</button>
         <button class="hud-ibtn" data-hud="map" title="Vue Stratégie : la carte vue de haut (M)" aria-label="Vue Stratégie">${ICONS.map}</button>
       </div>
       <div class="hud-menuwrap">
@@ -173,8 +171,7 @@ export function mountBattleHud(bridge, view) {
     const a = b.dataset.hud;
     if (a === 'menu') { const on = el.menu.hidden; if (on) closePanels(); setMenu(on); return; }
     if (b.closest('.hud-menu')) setMenu(false);
-    if (a === '2d') window.toggleView3d && window.toggleView3d();
-    else if (a === 'rules') { const on = !rulesOpen(); closePanels(); if (on) window.toggleRules && window.toggleRules(); syncPanels(); }
+    if (a === 'rules') { const on = !rulesOpen(); closePanels(); if (on) window.toggleRules && window.toggleRules(); syncPanels(); }
     else if (a === 'journal') toggleDrawer();
     else if (a === 'keys') toggleKeys();
     else if (a === 'map') { window.view3d && window.view3d.toggleMapMode && window.view3d.toggleMapMode(); }
@@ -293,9 +290,6 @@ export function mountBattleHud(bridge, view) {
     el.menuBtn.classList.toggle('unread', !!$('tab-chat')?.classList.contains('unread'));
     el.journal.classList.toggle('on', document.body.classList.contains('hud-drawer'));
     el.tools.classList.toggle('on', document.body.classList.contains('hud-tools'));
-    const vb = root.querySelector('[data-hud="2d"]');
-    const label = view.active ? '2D' : '3D';
-    if (vb.textContent !== label) { vb.textContent = label; vb.title = vb.ariaLabel = `Passer en vue ${label}`; }
     const mb = root.querySelector('[data-hud="map"]');
     mb.hidden = !view.active;
     mb.classList.toggle('on', !!(window.view3d && window.view3d.mapMode));
@@ -925,18 +919,15 @@ export function mountBattleHud(bridge, view) {
   setInterval(() => {
     if (!active) return;
     tick();
-    let toolsHi = false;
     for (const [src, dst] of MIRRORS) {
       const s = document.querySelector(src);
       const on = !!s && s.classList.contains('tuto-highlight');
       const d = root.querySelector(dst);
       if (dst === '.hud-seal') continue;
       if (d) d.classList.toggle('tuto-highlight', on);
-      if (src === '#tool-coords' && on) toolsHi = true;
     }
     const sealOn = ['#btn-end-turn-center', '#btn-end-turn-global'].some((s) => document.querySelector(s)?.classList.contains('tuto-highlight'));
     el.seal.classList.toggle('tuto-highlight', sealOn);
-    if (toolsHi && !document.body.classList.contains('hud-tools')) el.tools.classList.add('tuto-highlight');
     const coach = $('tuto-coach');
     document.body.classList.toggle('hud-coach', !!coach && coach.style.display !== 'none' && !coach.classList.contains('minimized'));
     syncPanels();
@@ -946,7 +937,6 @@ export function mountBattleHud(bridge, view) {
   const resizeView = () => {
     if (!active) return;
     if (view.active && view.world) view.world.resize();
-    else if (bridge.redraw2D) bridge.redraw2D();
   };
   if (area && window.ResizeObserver) new ResizeObserver(resizeView).observe(area);
 
@@ -955,27 +945,6 @@ export function mountBattleHud(bridge, view) {
   root.querySelector('.hud-lastcombat').addEventListener('click', () => splash.openLast());
   const gameOver = createGameOver({ bridge });
 
-  // ---- 2D view: attack tooltip on hoverable targets (the 3D view has its own, same content) ----
-  const tip2d = document.createElement('div');
-  tip2d.id = 'hud-tip2d';
-  document.body.appendChild(tip2d);
-  const canvas2d = $('game-canvas');
-  if (canvas2d) {
-    canvas2d.addEventListener('mousemove', (e) => {
-      if (!active || view.active || e.buttons) { tip2d.style.display = 'none'; return; }
-      const sel = bridge.selectedUnit;
-      const hex = window.getHexUnderMouse ? window.getHexUnderMouse(e) : null;
-      const key = hex ? `${hex.q},${hex.r}` : null;
-      const tgt = key && sel && bridge.attackableTiles && bridge.attackableTiles.has(key)
-        ? (bridge.state?.units || []).find((u) => u.q === hex.q && u.r === hex.r && !u.isMine && !u.isAlly) : null;
-      if (!tgt) { tip2d.style.display = 'none'; return; }
-      tip2d.innerHTML = attackTipHtml(sel, tgt, bridge.unitTypes, bridge.approachAt ? bridge.approachAt(key) : null);
-      tip2d.style.display = 'block';
-      tip2d.style.left = Math.min(innerWidth - 250, e.clientX + 16) + 'px';
-      tip2d.style.top = Math.max(8, Math.min(innerHeight - tip2d.offsetHeight - 8, e.clientY - 10)) + 'px';
-    });
-    canvas2d.addEventListener('mouseleave', () => { tip2d.style.display = 'none'; });
-  }
   (window.gameEventHooks = window.gameEventHooks || []).push((event, data) => {
     if (event !== 'combat_result' || !active) return;
     const log = (data && data.combatLog) || data;
@@ -988,7 +957,6 @@ export function mountBattleHud(bridge, view) {
     active = on;
     if (!on) { splash.hide(); gameOver.hide(); }
     document.body.classList.toggle('hud-d', on);
-    document.body.classList.toggle('hud-2d', on && !view.active);
     if (!on) {
       document.body.classList.remove('hud-drawer', 'hud-tools', 'hud-coach', 'hud-panel', 'hud-sub', 'hud-modal');
       keysBox.style.display = 'none';
@@ -999,11 +967,8 @@ export function mountBattleHud(bridge, view) {
     requestAnimationFrame(resizeView);
   }
 
-  // Called after switching between the 2D and the 3D view.
+  // Called once the 3D view is mounted.
   function setView() {
-    document.body.classList.toggle('hud-2d', active && !view.active);
-    tip2d.style.display = 'none';
-    if (!view.active) closeTools();
     syncPanels();
     invalidate();
     requestAnimationFrame(resizeView);

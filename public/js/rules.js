@@ -381,7 +381,7 @@
   }
   function stepKey(s) { return s[0] + ',' + s[1] + (s[2] ? '^' : ''); }
 
-  // ---- drawing helper: smooth outline of a set of hexes (range / charisma zones, 2D and 3D) ----
+  // ---- drawing helper: smooth outline of a set of hexes (range / charisma zones) ----
   // keys: Set of "q,r" (center: extra "q,r" counted inside); edgeOf(q, r, d) -> [[x, y], [x, y]] the two corners of the edge
   // toward neighbour DIRS[d], in drawing coordinates. Returns closed loops [[x, y], ...] (outer contour and holes),
   // corners rounded off by Chaikin cutting (iters passes)

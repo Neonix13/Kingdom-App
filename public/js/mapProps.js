@@ -9,7 +9,7 @@
 //   stairs, a ladder, a ramp ('rampe'), a bridge or a footbridge;
 // - a wall walk can only be entered or left by its stone stairs (segment 'escalier') or a siege ladder ('echelle');
 //   every other edge between a rampart hex and a non-rampart hex is a sheer wall (treated as 'cliff').
-// Shared by the server (validation), the game (2D drawing), the map editor and the 3D view (fortifications.js).
+// Shared by the server (validation), the map editor and the 3D view (fortifications.js).
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.KBMapProps = factory();
@@ -52,7 +52,7 @@
     return errors;
   }
 
-  // 2D drawing (game board and map editor). toXY(q, r) -> { x, y } hex centre, s = hex radius in the same units.
+  // 2D drawing (map editor). toXY(q, r) -> { x, y } hex centre, s = hex radius in the same units.
   function drawDecor2D(ctx, decor, toXY, s, opts) {
     if (!decor) return;
     const ramparts = decor.ramparts || [];
@@ -235,7 +235,7 @@
   }
 
   // The segments the rules play with: the map's own segments, plus the automatic cliffs and the rampart walls.
-  // Used by the server (GameRoom, bots, simultaneous resolution), the game client (previews, 2D) and the 3D terrain.
+  // Used by the server (GameRoom, bots, simultaneous resolution), the game client (previews) and the 3D terrain.
   function effectiveSegments(segments, decor, height) {
     return withRampartRules(Object.assign({}, segments || {}, autoCliffs(segments, height)), decor, height);
   }

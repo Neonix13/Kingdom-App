@@ -95,7 +95,7 @@ La ligne de commande ne change pas : `node simulation/run.js --games 50 --budget
 
 ## Pour le client
 
-Le client 2D garde encore ses copies en dur : `SEGMENT_DEFS_CLIENT`, `TERRAINS_DATA` et `STANCES_DATA` dans `public/js/game.js`, `UNITS_DATA` et `GENERALS_DATA` dans `public/js/lobby.js`. Pour que les modifications d'équilibrage y apparaissent, il suffit de charger `GET /api/balance` au démarrage et d'utiliser `tables.units`, `tables.generals`, `tables.terrains`, `tables.segments` et `tables.stances`, qui ont la même forme que les modules serveur. En hébergement statique (S3/CloudFront), il faut publier une copie de ces JSON à côté du site ou les envoyer par le WebSocket.
+Le client garde encore ses copies en dur : `SEGMENT_DEFS_CLIENT`, `TERRAINS_DATA` et `STANCES_DATA` dans `public/js/game.js`, `UNITS_DATA` et `GENERALS_DATA` dans `public/js/lobby.js`. Pour que les modifications d'équilibrage y apparaissent, il suffit de charger `GET /api/balance` au démarrage et d'utiliser `tables.units`, `tables.generals`, `tables.terrains`, `tables.segments` et `tables.stances`, qui ont la même forme que les modules serveur. En hébergement statique (S3/CloudFront), il faut publier une copie de ces JSON à côté du site ou les envoyer par le WebSocket.
 
 ## Passe d'équilibrage (novembre 2026)
 

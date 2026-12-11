@@ -1,6 +1,6 @@
 // Orienting a unit by dragging with the right button from the selected unit (or, in simultaneous mode, from the end of
 // its path: the facing it takes on arrival): an arrow follows the cursor, snapped to the nearest of the 6 hex
-// directions, and the facing is given on release. Used by the 2D canvas and the 3D view.
+// directions, and the facing is given on release. Used by the 3D view.
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
   let svg = null, line = null, head = null, label = null, drag = null;

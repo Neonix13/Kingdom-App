@@ -99,7 +99,7 @@ Client (`public/js/tutorial.js`, chargé par `game.html`) : panneau d'aide en ba
 
 Les étapes avancent sur de vrais événements (`window.gameEventHooks`) et sur l'état client (`window.gameBridge`). Conseils ponctuels quand ils arrivent : être attaqué (choix de défense), ennemi débusqué, embuscade, drapeau pris, nuit, fuite.
 
-Vue 3D : rien ne dépend du canevas 2D. Le panneau (z-index 9500) est au-dessus de la vue 3D, il surligne des éléments d'interface, nomme les cases (q, r) et pointe les cases importantes avec un **ping** (affiché par les deux vues). Pour la vue 3D, chaque étape émet aussi `window.dispatchEvent(new CustomEvent('tutorial_hint', { detail: { stepId, hexes, unitIds } }))` (dernière valeur dans `window.tutorialHint`).
+Le panneau (z-index 9500) est au-dessus de la vue 3D, il surligne des éléments d'interface, nomme les cases (q, r) et pointe les cases importantes avec un **ping**. Chaque étape émet aussi `window.dispatchEvent(new CustomEvent('tutorial_hint', { detail: { stepId, hexes, unitIds } }))` (dernière valeur dans `window.tutorialHint`).
 
 ## 4. Tests
 

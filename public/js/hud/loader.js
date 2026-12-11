@@ -1,21 +1,20 @@
 import { generalPortrait } from '../portraits.js';
 
 // Full-screen loading screen of game.html (markup + critical CSS are inline in the page so nothing else shows first).
-// Covers the page until the connection, the map, the armies, the HUD and (3D view) the 3D world are ready,
+// Covers the page until the connection, the map, the armies, the HUD and the 3D world are ready,
 // and again during a long reconnection. Shows the generals' own quotes (data/balance/generals.json).
 const root = document.getElementById('kb-loader');
 if (root) start();
 
 function start() {
   const $ = (s) => root.querySelector(s);
-  const want3d = localStorage.getItem('kb_view3d') === '1';
   const steps = [
     { id: 'conn', label: 'Connexion', done: () => netStatus() === 'connected' },
     { id: 'map', label: 'Carte', done: () => !!(window.gameBridge && window.gameBridge.mapDoc) || mapFallback() },
     { id: 'army', label: 'Armées', done: () => !!(window.gameBridge && (window.gameBridge.state || window.gameBridge.deployState)) },
     { id: 'hud', label: 'Interface', done: () => document.body.classList.contains('hud-d') },
+    { id: 'world', label: 'Monde 3D', done: () => !!(window.view3d && window.view3d.active) || !!window.kbView3dFailed },
   ];
-  if (want3d) steps.push({ id: 'world', label: 'Monde 3D', done: () => !!(window.view3d && window.view3d.active) });
 
   // KBNet is a top-level const of net.js (classic script): reachable by name, not as window.KBNet
   const netStatus = () => (typeof KBNet !== 'undefined' && KBNet ? KBNet.status : 'idle');

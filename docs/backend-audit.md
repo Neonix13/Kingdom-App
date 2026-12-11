@@ -101,7 +101,7 @@ Entrant `{action, roomCode?, ...}` — sortant `{event, ...}` ; erreurs `{event:
 
 ## 9. Reste à faire / limites
 
-- Production (S3 statique) : `/api/maps` n'existe pas ; le client 2D se rabat sur `/data/*.json` pour la carte `default` uniquement. Pour d'autres cartes en production il faut publier `data/maps` sur S3 (ou exposer une route HTTP).
+- Production (S3 statique) : `/api/maps` n'existe pas ; le client se rabat sur `/data/*.json` pour la carte `default` uniquement. Pour d'autres cartes en production il faut publier `data/maps` sur S3 (ou exposer une route HTTP).
 - Vue 3D : `gameView.js` appelle `createWorld` sans `mapId` → affiche toujours la carte par défaut ; `window.KB_MAP_ID` est disponible.
 - Serveur local : l'état est en mémoire, un redémarrage (`--watch`) efface les parties ; le client renvoie alors au menu.
 - `use_ability` : le client n'envoie pas de cible (Mou Bu).

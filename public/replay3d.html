@@ -43,7 +43,7 @@
 </head>
 <body>
 <div id="stage"><canvas id="c3d" tabindex="0"></canvas></div>
-<div id="title"><span class="seal">録</span><b>REPLAY 3D</b><a id="link-2d" href="/replay.html?local=1">Vue 2D</a><a href="/">Menu</a></div>
+<div id="title"><span class="seal">録</span><b>REPLAY 3D</b><a href="/">Menu</a></div>
 <div id="controls"></div>
 <div id="drop">
   <div class="box">
@@ -81,7 +81,6 @@ if (params.has('local')) {
   try { const raw = localStorage.getItem('kb_last_replay'); if (raw) start(JSON.parse(raw)); else msg.textContent = 'Aucun replay enregistré dans ce navigateur.'; }
   catch (e) { msg.textContent = 'Replay illisible.'; }
 } else if (params.get('file')) {
-  document.getElementById('link-2d').href = '/replay.html?file=' + encodeURIComponent(params.get('file'));
   fetch(params.get('file')).then((r) => r.json()).then(start).catch(() => { msg.textContent = 'Impossible de charger le replay.'; });
 }
 const readFile = (f) => f && f.text().then((t) => start(JSON.parse(t))).catch(() => { msg.textContent = 'Fichier invalide.'; });

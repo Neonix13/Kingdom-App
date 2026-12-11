@@ -274,7 +274,7 @@ const VT_STYLE = {
   road:     { color: 0x8ea152, tex: 0, variation: 0.03 },
   building: { color: 0x9a8b78, tex: 3, variation: 0.02 },
   field:    { color: 0xe0bd62, tex: 5, variation: 0.025 },
-  highland: { color: 0xa9a468, tex: 5, variation: 0.03 },
+  highland: { color: 0x9eaa58, tex: 0, variation: 0.03 },
   rocky:    { color: 0x8f9a64, tex: 0, variation: 0.035 },
   water:    { color: 0x7a6a55, tex: 3, variation: 0.0 },
   rampart:  { color: 0x8c8374, tex: 3, variation: 0.015 },
@@ -560,6 +560,9 @@ function makeTerrainMaterial({ grid = false, snow = false } = {}) {
         float micro = texture2D( uNoise, vPWorld.xz * 0.083 ).b;
         vec3 albedo = diffuseColor.rgb * tex * 2.0;
         albedo *= ( 0.8 + 0.4 * macro ) * ( 0.92 + 0.16 * micro );
+        // broad patches of drier, yellower grass and of lusher, cooler grass
+        float hue = texture2D( uNoise, vPWorld.xz * 0.017 + vec2( 0.37, 0.11 ) ).r;
+        albedo *= mix( vec3( 0.94, 1.0, 0.96 ), vec3( 1.1, 1.03, 0.8 ), smoothstep( 0.3, 0.7, hue ) );
         albedo *= mix( 1.0, 0.82 + 0.36 * texture2D( uNoise, vPWorld.xz * 0.0045 ).a, gFar * 2.0 );
         {
           float road = texture2D( uRoadMask, ( vPWorld.xz - uRoadBounds.xy ) / uRoadBounds.zw ).r;
@@ -1538,18 +1541,51 @@ function edgeHeight(x, z, d) {
   const clampX = (v) => Math.min(bx1 - 1.1, Math.max(bx0 + 1.1, v));
   const clampZ = (v) => Math.min(bz1 - 1.1, Math.max(bz0 + 1.1, v));
   const cx = clampX(x), cz = clampZ(z);
-  const alongX = cx === x;
-  let sum = 0, n = 0;
-  for (let k = -3; k <= 3; k++) {
-    const h = nominalHeight(alongX ? clampX(cx + k * 0.9) : cx, alongX ? cz : clampZ(cz + k * 0.9));
-    if (!Number.isNaN(h)) { sum += h; n++; }
-  }
-  const avg = n ? sum / n : 1;
-  // the board's ground right at its edge (further in, it could be the other side of a cliff)
+  // rule heights of the edge hexes along the nearest side; where the board's outline is indented the sample walks
+  // inward to the first hex (a gap must not fall back to a default height: that step would run on as a straight ridge)
+  const sideAvg = (alongX) => {
+    let sum = 0, n = 0;
+    for (let k = -3; k <= 3; k++) {
+      let px = alongX ? clampX(cx + k * 0.9) : cx, pz = alongX ? cz : clampZ(cz + k * 0.9);
+      let h = nominalHeight(px, pz);
+      for (let j = 0; j < 60 && Number.isNaN(h); j++) {
+        if (alongX) pz += pz < BCZ ? 0.5 : -0.5; else px += px < BCX ? 0.5 : -0.5;
+        h = nominalHeight(px, pz);
+      }
+      if (!Number.isNaN(h)) { sum += h; n++; }
+    }
+    return n ? sum / n : NaN;
+  };
+  // beyond a corner, the two sides blend by direction so there is no seam where one side takes over from the other
+  const ox = Math.max(0, bx0 + 1.1 - x, x - (bx1 - 1.1)), oz = Math.max(0, bz0 + 1.1 - z, z - (bz1 - 1.1));
+  let avg;
+  if (ox > 0 && oz > 0) {
+    const a = sideAvg(false), b = sideAvg(true);
+    avg = Number.isNaN(a) ? b : Number.isNaN(b) ? a : lerp(a, b, oz / (ox + oz));
+  } else avg = sideAvg(ox === 0);
+  if (Number.isNaN(avg)) avg = 1;
+  if (d >= 10) return avg;
+  // the board's ground right at its edge (further in, it could be the other side of a cliff), averaged along the edge
+  // over a window that widens with the distance: a cliff or slope reaching the edge fans out into a gentle slope
+  // instead of running on as a straight wall
   const ex = Math.min(bx1 - 0.25, Math.max(bx0 + 0.25, x)), ez = Math.min(bz1 - 0.25, Math.max(bz0 + 0.25, z));
-  let local = boardHeight(ex, ez);
-  if (Number.isNaN(local)) local = boardHeight(cx, cz);
-  return Number.isNaN(local) ? avg : lerp(local, avg, smoothstep(0, 10, d));
+  const sideX = ex !== x, sideZ = ez !== z;
+  // where the outline is indented, the first board ground met walking inward (as for the rule heights above)
+  let dirX = sideX && !sideZ ? Math.sign(BCX - x) : 0, dirZ = sideZ && !sideX ? Math.sign(BCZ - z) : 0;
+  if (!dirX && !dirZ) { const l = Math.hypot(BCX - x, BCZ - z) || 1; dirX = (BCX - x) / l; dirZ = (BCZ - z) / l; }
+  const edgeAt = (px, pz) => {
+    let h = boardHeight(px, pz);
+    for (let j = 0; j < 60 && Number.isNaN(h); j++) { px += dirX * 0.5; pz += dirZ * 0.5; h = boardHeight(px, pz); }
+    return h;
+  };
+  const half = sideX !== sideZ ? Math.min(d, 10) * 0.9 : 0;
+  let ls = 0, ln = 0;
+  for (let k = -4; k <= 4; k++) {
+    const t = half * k / 4;
+    const h = edgeAt(sideX ? ex : Math.min(bx1 - 0.25, Math.max(bx0 + 0.25, ex + t)), sideX ? Math.min(bz1 - 0.25, Math.max(bz0 + 0.25, ez + t)) : ez);
+    if (!Number.isNaN(h)) { ls += h; ln++; }
+  }
+  return ln ? lerp(ls / ln, avg, smoothstep(0, 10, d)) : avg;
 }
 function forestMask(x, z) {
   return fbm2(nForest, x * 0.04, z * 0.04, 3) + fbm2(nForest, x * 0.15 + 50, z * 0.15, 2) * 0.25;
@@ -1573,7 +1609,8 @@ function surroundBase(x, z) {
     + Math.pow(t2, 1.5) * (mtn + hills * 8 + 4) * (0.2 + 0.8 * valley)
     + det * 0.22 * t1;
   if (riv) {
-    const s = smoothstep(riv.w * 0.55, riv.w * 1.25 + 0.6 + d * 0.015, riv.dist);
+    // the bank widens with the height it comes down from: a sloping valley side, not a sheer canyon wall
+    const s = smoothstep(riv.w * 0.55, riv.w * 1.25 + 0.6 + d * 0.015 + Math.max(0, h - RIVERBED_HEIGHT) * 1.2, riv.dist);
     h = lerp(RIVERBED_HEIGHT - 0.25 * smoothstep(2, 25, d), h, s);
   }
   return h;
@@ -2048,9 +2085,22 @@ for (const hex of hexesByType.forest || []) {
     pts.push([x, z]);
   }
   const coniferBias = smoothstep(-0.35, 0.35, nPatch(wp.x * 0.06, wp.z * 0.06)) * 0.8 + 0.1;
+  // sides facing open ground: a ragged wood edge (noise-driven gaps, smaller trees, bushes) instead of a straight hex line
+  const openSides = HEX_DIRS.map(([dq, dr]) => { const n = allHexes.get(`${hex.q + dq},${hex.r + dr}`); return n && n.terrain !== 'forest'; });
   for (const [x, z] of pts) {
+    let edge = Infinity;
+    HEX_DIRS.forEach(([dq, dr], i) => {
+      if (!openSides[i]) return;
+      const n = hexToWorld(dq, dr), len = Math.hypot(n.x, n.z);
+      edge = Math.min(edge, sqrt3 / 2 - ((x - wp.x) * n.x + (z - wp.z) * n.z) / len);
+    });
+    const ragged = 0.1 + 0.32 * (nPatch(x * 1.9 + 31, z * 1.9 - 17) * 0.5 + 0.5);
+    if (edge < ragged) {
+      if (rng() < 0.6) bushes.push({ x, y: groundHeight(x, z) - 0.02, z, s: 0.55 + rng() * 0.6, ry: rng() * 6.28, color: mul(rng, 0.95, 1.0, 0.85, 0.3) });
+      continue;
+    }
     const y = groundHeight(x, z) - 0.04;
-    const s = 0.75 + rng() * 0.55;
+    const s = (0.75 + rng() * 0.55) * (0.78 + 0.22 * smoothstep(ragged, ragged + 0.35, edge));
     const ry = rng() * Math.PI * 2;
     if (rng() < coniferBias) {
       conifers[rng() < 0.6 ? 0 : 1].push({ x, y, z, s, sy: 0.9 + rng() * 0.35, ry, color: mul(rng, 0.92, 1.0, 0.9, 0.35) });

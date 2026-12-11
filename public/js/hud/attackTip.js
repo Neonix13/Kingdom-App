@@ -1,4 +1,4 @@
-// Attack tooltip content shared by the 3D view (gameUI.js) and the 2D view (battleHud.js).
+// Attack tooltip content for the 3D view (gameUI.js).
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 
 // Direction (0-5) from hex 1 toward hex 2, same rule as HexUtils.hexFacing

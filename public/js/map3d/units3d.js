@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { patchLit, G } from './shaderPatches.js';
 import { createObstacles } from './obstacles.js';
 
@@ -84,6 +85,27 @@ class RigBuilder {
   }
 }
 
+// Miniatures modelled in Blender (blender/units_*.py): one mesh per rig piece, named p<part>_s<slot>_t<tint>[v<value>]_<label>
+// (tint value in hundredths). Null when the file cannot be loaded: the procedural model below is used instead.
+async function loadRigModel(url, scale = S) {
+  try {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    gltf.scene.updateMatrixWorld(true);
+    const b = new RigBuilder(scale);
+    gltf.scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = /^p(\d+)_s(\d+)_t(\d)(?:v(\d+))?_/.exec(o.name) || /^p(\d+)_s(\d+)_t(\d)(?:v(\d+))?_/.exec(o.parent ? o.parent.name : '');
+      if (!m) return;
+      const tint = +m[3];
+      b.add(o.geometry.clone(), o.matrixWorld, tint ? +m[4] / 100 : o.material.color, +m[1], +m[2], tint);
+    });
+    return b.geos.length ? b.build() : null;
+  } catch (e) {
+    console.warn('[units3d] model not loaded, procedural fallback:', url, e);
+    return null;
+  }
+}
+
 const COL = {
   skin: 0xd6a47a, pants: 0x3a332c, belt: 0x2b1e14, armor: 0x3f342b,
   metal: 0x56534f, bronze: 0xa8843f, gold: 0xd9a93a, wood: 0x6e4c2c, woodLight: 0xa07a4a, hair: 0x1b1410,
@@ -159,6 +181,22 @@ function buildFoot() {
   b.add(cone(0.035, 0.1, 5), xf(F_PIV.anchor[0], 2.1, F_PIV.anchor[2]), COL.gold, 0, FK.pole);
   return b.build();
 }
+
+const [FOOT_MODEL, RIDER_MODEL, HORSE_MODEL] = await Promise.all([
+  loadRigModel('/assets/models/units/foot.glb'),
+  loadRigModel('/assets/models/units/rider.glb'),
+  loadRigModel('/assets/models/units/horse.glb', 1),
+]);
+// Each general's own mounted miniature (blender/units_generals.py), drawn instead of the generic rider and horse
+const GENERAL_MODEL_IDS = ['ou_ki', 'mou_bu', 'ou_sen', 'ren_pa', 'kan_ki', 'ri_boku', 'kei_sha', 'shi_ba_shou', 'gai_mou', 'go_hou_mei'];
+const GENERAL_MODELS = {};
+await Promise.all(GENERAL_MODEL_IDS.map(async (gid) => {
+  const [rider, horse] = await Promise.all([
+    loadRigModel(`/assets/models/units/gen_${gid}_rider.glb`),
+    loadRigModel(`/assets/models/units/gen_${gid}_horse.glb`, 1),
+  ]);
+  if (rider && horse) GENERAL_MODELS[gid] = { rider, horse };
+}));
 
 const IRREG = bits(FK.bun, FK.hood, FK.straw, FK.cloak, FK.fork, FK.hammer, FK.shovel, FK.planks, FK.daggers);
 const FOOT_A = new Set([0, FK.helmet, FK.lamellar, FK.round, FK.tower, FK.spear, FK.ji, FK.sword, FK.crossbow, FK.quiver, FK.pole]);
@@ -793,7 +831,7 @@ const GENERAL_LOOKS = {
 };
 function generalTpl(gid, rnd) {
   const look = GENERAL_LOOKS[gid] || { kit: [RK.plume, RK.lamellar, RK.cape, RK.guandao], coat: 4, sc: 1.28 };
-  return cavTpl(0, 0.16, bits(...look.kit), bits(HK.barding, HK.chanfron), look.coat, rnd, { sc: look.sc, yaw: 0 });
+  return cavTpl(0, 0.16, bits(...look.kit), bits(HK.barding, HK.chanfron), look.coat, rnd, { sc: look.sc, yaw: 0, own: gid || null });
 }
 function cavTpl(lx, lz, kit, hkit, coat, rnd, extra = {}) {
   return { rig: 'cav', lx, lz, yaw: (rnd() - 0.5) * 0.12, kit, hkit, coats: [coat], sc: 1, ...extra };
@@ -1018,16 +1056,23 @@ export function createUnitLayer(world, { getPlayerColor = () => '#bbbbbb', getPl
     foot: rigMaterial('foot'), horse: rigMaterial('horse'), rider: rigMaterial('rider'), chariot: rigMaterial('chariot'),
     cloth: clothMaterial(glyphs.tex), blob: blobMaterial(), arrow: arrowMaterial(),
   };
-  const footGeo = buildFoot();
+  const footGeo = FOOT_MODEL || buildFoot();
+  // buildRider also sets the rider's hand and banner pivots (R_PIV), used by the rider rig whichever model is drawn
+  const riderGeo = buildRider();
+  if (RIDER_MODEL) riderGeo.dispose();
   const pools = {
     foot: new Pool(subset(footGeo, FOOT_A), mats.foot, 4096),
     footB: new Pool(subset(footGeo, FOOT_B), mats.foot, 1024),
-    horse: new Pool(buildHorse(), mats.horse, 1024),
-    rider: new Pool(buildRider(), mats.rider, 1024),
+    horse: new Pool(HORSE_MODEL || buildHorse(), mats.horse, 1024),
+    rider: new Pool(RIDER_MODEL || riderGeo, mats.rider, 1024),
     chariot: new Pool(buildChariot(), mats.chariot, 128),
     cloth: new Pool(buildCloth(), mats.cloth, 256),
     blob: new Pool(buildBlob(), mats.blob, 4096, ['iB']),
   };
+  for (const [gid, m] of Object.entries(GENERAL_MODELS)) {
+    pools['rider_' + gid] = new Pool(m.rider, mats.rider, 8);
+    pools['horse_' + gid] = new Pool(m.horse, mats.horse, 8);
+  }
   pools.cloth.mesh.receiveShadow = false;
   pools.blob.mesh.receiveShadow = false;
   pools.blob.mesh.renderOrder = 1;
@@ -1330,7 +1375,7 @@ export function createUnitLayer(world, { getPlayerColor = () => '#bbbbbb', getPl
       wx: 0, wz: 0, wyaw: 0, v: 0, gw: -1, smul: 0.88 + f.rnd() * 0.24, tmul: 1, tmulAt: 0, aT: null, hT: null, duel: null, kick: null, sched: null,
     };
     for (const p of rig.parts) {
-      const pool = pools[p.pool];
+      const pool = pools[t.own && pools[p.pool + '_' + t.own] ? p.pool + '_' + t.own : p.pool];
       m.parts.push({ pool, slot: pool.alloc(), ox: p.ox, oy: p.oy, oz: p.oz, kit: t[p.kit] || 0, variant: p.coat != null ? (t.coats ? t.coats[p.coat] : 0) : 0, ph: p.ph || 0 });
     }
     if (t.cloth != null && rig.anchor) m.cloth = pools.cloth.alloc();

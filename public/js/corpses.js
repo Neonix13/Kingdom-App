@@ -1,6 +1,6 @@
 // Fallen soldiers left on the battlefield for the rest of the game: where a unit was destroyed (a whole heap,
 // with its banner) and a few bodies where a unit took heavy losses. Kept per room in localStorage so a reload
-// keeps them; drawn in 2D here (draw2D) and in 3D by public/js/map3d/corpses3d.js (onChange).
+// keeps them; drawn in 3D by public/js/map3d/corpses3d.js (onChange).
 (function () {
   const MAX = 400;
   let list = [];
@@ -68,59 +68,9 @@
   }
   (window.gameEventHooks = window.gameEventHooks || []).push(onEvent);
 
-  // 2D: small dark strokes for the bodies, a pole with a coloured cloth for a fallen banner
-  function rng(seed) {
-    let s = seed >>> 0;
-    return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-  }
-  function draw2D(ctx, hexToPixel, hexSize, visible) {
-    if (!list.length) return;
-    ctx.save();
-    ctx.lineCap = 'round';
-    for (const c of list) {
-      const { x, y } = hexToPixel(c.q, c.r);
-      const rnd = rng(c.seed);
-      const body = hexSize * 0.16;
-      ctx.lineWidth = Math.max(1, hexSize * 0.045);
-      for (let i = 0; i < c.n; i++) {
-        const a = rnd() * Math.PI * 2, d = Math.sqrt(rnd()) * hexSize * 0.62, h = rnd() * Math.PI * 2;
-        const bx = x + Math.cos(a) * d, by = y + Math.sin(a) * d;
-        ctx.strokeStyle = 'rgba(28,22,18,0.75)';
-        ctx.beginPath();
-        ctx.moveTo(bx - Math.cos(h) * body, by - Math.sin(h) * body);
-        ctx.lineTo(bx + Math.cos(h) * body, by + Math.sin(h) * body);
-        ctx.stroke();
-        ctx.fillStyle = c.color;
-        ctx.globalAlpha = 0.55;
-        ctx.beginPath();
-        ctx.arc(bx + Math.cos(h) * body * 0.2, by + Math.sin(h) * body * 0.2, ctx.lineWidth * 0.9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-      if (c.banner) {
-        const a = rnd() * Math.PI * 2;
-        const bx = x + Math.cos(a) * hexSize * 0.25, by = y + Math.sin(a) * hexSize * 0.25;
-        ctx.strokeStyle = 'rgba(60,40,24,0.9)';
-        ctx.lineWidth = Math.max(1, hexSize * 0.03);
-        ctx.beginPath(); ctx.moveTo(bx - hexSize * 0.3, by + hexSize * 0.08); ctx.lineTo(bx + hexSize * 0.22, by - hexSize * 0.05); ctx.stroke();
-        ctx.fillStyle = c.color;
-        ctx.globalAlpha = 0.8;
-        ctx.beginPath();
-        ctx.moveTo(bx + hexSize * 0.22, by - hexSize * 0.05);
-        ctx.lineTo(bx + hexSize * 0.04, by - hexSize * 0.0);
-        ctx.lineTo(bx + hexSize * 0.08, by + hexSize * 0.14);
-        ctx.lineTo(bx + hexSize * 0.25, by + hexSize * 0.1);
-        ctx.closePath();
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-    }
-    ctx.restore();
-  }
-
   window.KBCorpses = {
     get list() { return list; },
     onChange(f) { listeners.push(f); try { f(list); } catch (e) { console.warn(e); } },
-    load, clear, add, draw2D,
+    load, clear, add,
   };
 })();

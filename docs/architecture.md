@@ -35,15 +35,15 @@ Mot de passe admin local : `config.local.json` → `{ "adminPassword": "…" }` 
 | Page / script | Rôle |
 |---|---|
 | `index.html` + `js/lobby.js` | Menu, salons, invitations (`/?join=CODE`), spectateurs, choix carte/mode/réglages, armée, solo, tutoriel. |
-| `game.html` + `js/game.js` | Partie (vue 2D sur canvas) ; `js/net.js` = connexion WebSocket/reconnexion ; `js/simultaneous.js` = interface du mode simultané ; `js/tutorial.js` = guide du tutoriel. |
-| `js/map3d/` | **Vue 3D** (bouton « 3D » en partie) : `world.js` construit le monde (terrain, eau, ciel, végétation…), `gameView.js` le relie à la partie via `window.gameBridge` (bloc en fin de `game.js`), `units3d.js` les soldats, `buildings.js` les villages, `overlays.js` brouillard et surbrillances, `gameUI.js` réglages/mode photo/caméra clavier. |
+| `game.html` + `js/game.js` | Partie (affichée par la vue 3D, `js/map3d/`) ; `js/net.js` = connexion WebSocket/reconnexion ; `js/simultaneous.js` = interface du mode simultané ; `js/tutorial.js` = guide du tutoriel. |
+| `js/map3d/` | **Vue 3D** (seule vue de la partie) : `world.js` construit le monde (terrain, eau, ciel, végétation…), `gameView.js` le relie à la partie via `window.gameBridge` (bloc en fin de `game.js`), `units3d.js` les soldats, `buildings.js` les villages, `overlays.js` brouillard et surbrillances, `gameUI.js` réglages/mode photo/caméra clavier. |
 | `js/audio/` | Son entièrement synthétisé (musique, ambiances, effets) ; `gameAudio.js` le branche sur les événements de la partie. |
 | `map3d.html` | Visionneuse 3D de carte (sans partie). `units-demo.html`, `audio-demo.html` : bancs d'essai. |
-| `replay.html`, `replay3d.html` | Replays 2D et 3D. |
+| `replay3d.html` | Replays (3D). |
 | `admin/` | Administration : éditeur de cartes, éditeur d'équilibrage + simulations. |
 
 ## Circulation d'une action
-1. Le joueur clique (2D ou 3D) → `game.js` envoie une action (`KBNet.send('move_unit', …)`).
+1. Le joueur clique dans la vue 3D → `game.js` envoie une action (`KBNet.send('move_unit', …)`).
 2. `game/protocol.js` valide, applique la règle (`GameRoom`), enregistre le replay.
 3. Le serveur renvoie à chaque joueur sa propre vue (`game_state`, événements comme `combat_result`) filtrée par le brouillard.
 4. `game.js` met à jour l'interface ; la vue 3D et le son reçoivent les mêmes événements (`window.view3d.onEvent`, `window.gameEventHooks`).

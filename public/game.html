@@ -84,18 +84,6 @@
     .tool-popup.visible { display: flex; }
     .tool-popup label { font-size: 11px; color: #a89060; }
     .tool-popup input[type=range] { width: 120px; accent-color: #c8960c; cursor: pointer; }
-    .tool-submenu {
-      display: none; flex-direction: column; gap: 3px;
-      padding: 4px 0 2px; border-top: 1px solid #3a2408; margin-top: 2px;
-    }
-    .tool-submenu.visible { display: flex; }
-    .tool-submenu .tool-btn { width: 28px; height: 28px; font-size: 13px; align-self: center; }
-    .grid-color-swatch {
-      width: 22px; height: 22px; border-radius: 4px; cursor: pointer;
-      border: 2px solid transparent; flex-shrink: 0;
-    }
-    .grid-color-swatch:hover { border-color: #c8960c; }
-    .grid-color-swatch.active { border-color: #ffd700; }
     #unit-panel { padding: 8px; }
     /* Fallback ancien style */
     .unit-card-token-placeholder { width:64px; height:64px; border-radius:50%; background:#1a0f04; border:2px solid #3a2408; display:flex; align-items:center; justify-content:center; font-size:24px; flex-shrink:0; }
@@ -280,7 +268,6 @@
         <span style="flex:1"></span>
         <span id="top-phase" class="text-muted"></span>
       </div>
-      <canvas id="game-canvas"></canvas>
 
       <!-- Outils (bouton ≡ du HUD) : sections Vue, Carte, Caméra 3D, Son. Les modules 3D et son ajoutent leurs boutons dans #tb-cam et #tb-son. -->
       <div id="toolbar" role="toolbar" aria-label="Outils">
@@ -288,18 +275,10 @@
         <div class="tb-sec" id="tb-vue">
           <div class="tb-h">Vue</div>
           <button class="tool-btn tb-row" id="tool-terrain" title="Colorer les cases selon leur terrain" onclick="toggleTerrain()"><svg class="tb-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l6 9h-4l4 6H6l4-6H6z"></path><path d="M12 18v3"></path></svg><span>Terrains</span></button>
-          <button class="tool-btn tb-row" id="tool-weakness" title="Côtés faibles des unités : vert = face, orange = flanc, rouge = dos (vue 2D)" onclick="toggleWeakness()"><svg class="tb-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 3l7.8 4.5" stroke="#28a050"></path><path d="M19.8 7.5v9" stroke="#e89628"></path><path d="M19.8 16.5L12 21 4.2 16.5" stroke="#D8352A"></path><path d="M4.2 16.5v-9L12 3" stroke="currentColor"></path></svg><span>Côtés faibles</span><small>2D</small></button>
         </div>
         <div class="tb-sec" id="tb-carte">
           <div class="tb-h">Carte</div>
           <button class="tool-btn tb-row" id="tool-ping" title="Signaler une case aux autres joueurs : cliquez ensuite sur la case" onclick="togglePing()"><svg class="tb-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s-7-7-7-12a7 7 0 0 1 14 0c0 5-7 12-7 12z"></path><circle cx="12" cy="10" r="2.5"></circle></svg><span>Signaler une case</span></button>
-          <button class="tool-btn tb-row" id="tool-coords" title="Afficher les coordonnées des cases (Q,R)" onclick="toggleCoords()"><svg class="tb-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8.5 5v10L12 22l-8.5-5V7z"></path><path d="M9 10.5h1.5M13.5 10.5H15M9 14h6"></path></svg><span>Coordonnées</span><small>2D</small></button>
-          <button class="tool-btn tb-row" id="tool-grid-group" title="Réglages de la grille (vue 2D)" onclick="toggleGridSubmenu()" aria-controls="grid-submenu"><svg class="tb-ic" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8.5 5v10L12 22l-8.5-5V7z"></path><path d="M12 2v20M3.5 7l17 10M20.5 7l-17 10"></path></svg><span>Grille</span><small>2D</small><svg class="tb-caret" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
-          <div class="tool-submenu tb-sub" id="grid-submenu">
-            <label>Opacité <input type="range" min="0" max="1" step="0.05" value="0.25" oninput="setGridOpacity(this.value)"></label>
-            <label>Épaisseur <input type="range" min="0.3" max="4" step="0.1" value="1" oninput="setGridThickness(this.value)"></label>
-            <div class="tb-swatches" role="group" aria-label="Couleur de la grille"><button type="button" class="grid-color-swatch active" data-rgb="180,140,60" title="Or" aria-label="Grille Or" style="background:rgb(180,140,60)" onclick="setGridColor('180,140,60')"></button><button type="button" class="grid-color-swatch" data-rgb="220,220,220" title="Blanc" aria-label="Grille Blanc" style="background:rgb(220,220,220)" onclick="setGridColor('220,220,220')"></button><button type="button" class="grid-color-swatch" data-rgb="60,180,220" title="Cyan" aria-label="Grille Cyan" style="background:rgb(60,180,220)" onclick="setGridColor('60,180,220')"></button><button type="button" class="grid-color-swatch" data-rgb="220,80,40" title="Rouge" aria-label="Grille Rouge" style="background:rgb(220,80,40)" onclick="setGridColor('220,80,40')"></button><button type="button" class="grid-color-swatch" data-rgb="80,220,80" title="Vert" aria-label="Grille Vert" style="background:rgb(80,220,80)" onclick="setGridColor('80,220,80')"></button><button type="button" class="grid-color-swatch" data-rgb="160,100,220" title="Violet" aria-label="Grille Violet" style="background:rgb(160,100,220)" onclick="setGridColor('160,100,220')"></button></div>
-          </div>
         </div>
         <div class="tb-sec" id="tb-cam">
           <div class="tb-h">Caméra 3D</div>
@@ -311,7 +290,6 @@
         </div>
         <div class="tb-legacy" hidden>
           <button class="tool-btn active" id="tool-cursor" title="Sélection" onclick="setToolbarTool('cursor')"></button>
-          <button class="tool-btn" id="tool-3d" title="Vue 3D" onclick="toggleView3d()">3D</button>
           <button class="tool-btn" id="tool-rules" title="Règles" onclick="toggleRules()"></button>
         </div>
       </div>
@@ -499,50 +477,31 @@
   <script src="/js/mapProps.js"></script>
   <script src="/js/tutorial.js"></script>
   <script src="/js/corpses.js"></script>
-  <script src="/js/hud/cam2d.js"></script>
   <script src="/js/hud/orientDrag.js"></script>
   <script src="/js/game.js"></script>
   <script src="/js/simultaneous.js"></script>
   <script>document.getElementById('app-version').textContent = APP_VERSION;</script>
   <script type="module">
-    let mounting = null;
-    let hud = null;
-    // The style-D HUD serves both views; this adapter routes camera moves to the 3D view or the 2D canvas.
+    // The style-D HUD moves the camera of the 3D view through this adapter.
     const viewAdapter = {
       get active() { return !!(window.view3d && window.view3d.active); },
       get world() { return window.view3d ? window.view3d.world : null; },
-      hexOnScreen(q, r, m) { return this.active ? window.view3d.hexOnScreen(q, r, m) : window.gameBridge.hexOnScreen2D(q, r, m); },
-      focusHex(q, r) { if (this.active) window.view3d.focusHex(q, r); else window.gameBridge.panToHex(q, r); },
+      hexOnScreen(q, r, m) { return this.active ? window.view3d.hexOnScreen(q, r, m) : true; },
+      focusHex(q, r) { if (this.active) window.view3d.focusHex(q, r); },
     };
-    async function ensureHud() {
-      if (!hud) {
-        hud = (await import('/js/hud/battleHud.js')).mountBattleHud(window.gameBridge, viewAdapter);
-        hud.setActive(true);
-      }
-      return hud;
-    }
-    async function setView3d(on) {
-      const btn = document.getElementById('tool-3d');
-      const canvas2d = document.getElementById('game-canvas');
-      localStorage.setItem('kb_view3d', on ? '1' : '0');
-      btn.classList.toggle('active', on);
-      if (on) {
-        if (!window.view3d) {
-          mounting = mounting || import('/js/map3d/gameView.js').then((m) => m.mountGameView(window.gameBridge, { container: document.getElementById('canvas-area') }));
-          window.view3d = await mounting;
-        }
-        canvas2d.style.visibility = 'hidden';
+    (async () => {
+      try {
+        window.view3d = await (await import('/js/map3d/gameView.js')).mountGameView(window.gameBridge, { container: document.getElementById('canvas-area') });
         window.view3d.setActive(true);
-      } else if (window.view3d) {
-        window.view3d.setActive(false);
-        canvas2d.style.visibility = '';
-        window.gameBridge.redraw2D();
+      } catch (e) {
+        console.error('[3D]', e);
+        window.kbView3dFailed = true;
+        notify('La vue 3D n\'a pas pu démarrer sur ce navigateur (WebGL indisponible ?).');
       }
-      (await ensureHud()).setView();
-    }
-    window.toggleView3d = () => setView3d(!(window.view3d && window.view3d.active));
-    if (localStorage.getItem('kb_view3d') === '1') setView3d(true);
-    else ensureHud().then((h) => h.setView());
+      const hud = (await import('/js/hud/battleHud.js')).mountBattleHud(window.gameBridge, viewAdapter);
+      hud.setActive(true);
+      hud.setView();
+    })();
     import('/js/audio/gameAudio.js').then((m) => m.attachGameAudio(window.gameBridge)).catch((e) => console.warn('[audio]', e));
   </script>
 </body>

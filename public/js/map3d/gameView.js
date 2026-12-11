@@ -115,8 +115,8 @@ export async function mountGameView(bridge, { container }) {
   const loading = document.createElement('div');
   loading.id = 'view3d-loading';
   loading.innerHTML = '<div>CHARGEMENT DE LA VUE 3D</div><div class="bar"><i></i></div>';
-  const ref = container.querySelector('#game-canvas');
-  container.insertBefore(canvas, ref ? ref.nextSibling : null);
+  const ref = container.querySelector('#top-bar');
+  container.insertBefore(canvas, ref ? ref.nextSibling : container.firstChild);
   container.insertBefore(plates, canvas.nextSibling);
   container.appendChild(loading);
 

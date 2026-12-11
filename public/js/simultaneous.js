@@ -1,8 +1,8 @@
-// Kingdom Battleground — 2D client of the simultaneous mode (loaded after game.js, shares its globals).
+// Kingdom Battleground — client of the simultaneous mode (loaded after game.js, shares its globals).
 // Planning: select a unit, click a hex (move), an enemy (attack, or charge with the Charge tool), set stance / facing /
 // motivation / ability in the side panel; orders are kept by the server (set_orders) and shown as arrows.
-// Playback: the `resolution` timeline is replayed tick by tick on gameState.units (unitAnimations drive the 2D and 3D
-// views); ws events received meanwhile (new game_state, captures, game over...) are applied once the playback ends.
+// Playback: the `resolution` timeline is replayed tick by tick on gameState.units (unitAnimations drive the 3D
+// view); ws events received meanwhile (new game_state, captures, game over...) are applied once the playback ends.
 // Local events for the 3D / audio layers (window.view3d.onEvent + window.gameEventHooks):
 //   playback_start { turn, ticks }, playback_tick { turn, t, index }, unit_move_anim { unitId, fromQ, fromR, path, playback: true },
 //   combat_result { combatLog, playback: true, kind }, ambush {...}, playback_end { turn }
@@ -473,109 +473,6 @@
     }
   }
 
-  // ---------- drawing of the planned orders (2D) ----------
-  function arrowHead(ctx, from, to, size) {
-    const ang = Math.atan2(to.y - from.y, to.x - from.x);
-    ctx.beginPath();
-    ctx.moveTo(to.x, to.y);
-    ctx.lineTo(to.x - size * Math.cos(ang - 0.45), to.y - size * Math.sin(ang - 0.45));
-    ctx.lineTo(to.x - size * Math.cos(ang + 0.45), to.y - size * Math.sin(ang + 0.45));
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  function drawStepRing(ctx, q, r, color) {
-    const p = hexToPixel(q, r);
-    ctx.save();
-    ctx.globalAlpha = 1;
-    ctx.setLineDash([6, 4]);
-    ctx.lineWidth = 5; ctx.strokeStyle = '#000';
-    ctx.beginPath(); ctx.arc(p.x, p.y, HEX_SIZE * 0.62, 0, Math.PI * 2); ctx.stroke();
-    ctx.lineWidth = 3; ctx.strokeStyle = color || '#fff'; ctx.stroke();
-    ctx.restore();
-  }
-
-  function draw(ctx) {
-    if (!isSim() || st.playback || gameState.phase !== 'battle') return;
-    const color = getPlayerColor(myId);
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    // the selected unit's order is drawn last (on top), the others thinner and fainter
-    const isSel = (o) => !!(selectedUnit && String(selectedUnit.id) === String(o.unitId));
-    // tracing a new path for the selected unit: its current order is hidden (one trail at a time)
-    const all = plannedOrders().filter((o) => !(isSel(o) && window.kbTraceActive && window.kbTraceActive()));
-    const ordered = [...all.filter(o => !isSel(o)), ...all.filter(isSel)];
-    for (const order of ordered) {
-      const u = myUnit(order.unitId);
-      if (!u) continue;
-      const p0 = hexToPixel(u.q, u.r);
-      const selected = isSel(order);
-      // selected unit: glowing trail with beads on its hexes; the others: thin and faint
-      const trail = selected ? { color, width: 5, alpha: 1, glow: true, beads: true } : { color, width: 3, alpha: 0.4, subtle: true };
-      ctx.globalAlpha = trail.alpha;
-      if ((order.type === 'attack' || order.type === 'charge') && order.path && order.path.length > 1 && order.target) {
-        const pts = order.path.map(([q, r]) => hexToPixel(q, r));
-        window.drawTrail(ctx, pts, { ...trail, arrow: false });
-        const pe = pts[pts.length - 1], p1 = hexToPixel(order.target.q, order.target.r);
-        window.drawTrail(ctx, [pe, p1], { color: '#D8352A', width: order.type === 'charge' ? 5 : 3.5, alpha: trail.alpha, dash: (u.range || 1) > 1 ? [3, 8] : null });
-      } else if (order.type === 'move' && order.path && order.path.length > 1) {
-        window.drawTrail(ctx, order.path.map(([q, r]) => hexToPixel(q, r)), { ...trail, arrow: !order.marchRest, badge: selected ? 1 : null });
-      } else if ((order.type === 'attack' || order.type === 'charge') && order.target) {
-        const p1 = hexToPixel(order.target.q, order.target.r);
-        const ranged = (u.range || 1) > 1;
-        window.drawTrail(ctx, [p0, p1], { color: '#D8352A', width: order.type === 'charge' ? 6 : 4, alpha: trail.alpha, dash: ranged ? [3, 8] : null });
-      } else if (order.type === 'motivate') {
-        ctx.strokeStyle = '#000'; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.arc(p0.x, p0.y, HEX_SIZE * 0.95, 0, Math.PI * 2); ctx.stroke();
-        ctx.strokeStyle = '#6f9bf0'; ctx.lineWidth = 3; ctx.stroke();
-      }
-      // a stance change on the spot: the seal on the unit itself (corner of its token)
-      if (order.stance && order.stance !== u.stance) window.drawStanceStep(ctx, u.q, u.r, order.stance, color, false, true);
-      if (selected && order.stanceSteps) for (const s of order.stanceSteps) window.drawStanceStep(ctx, s.hex[0], s.hex[1], s.stance, color, s.at > (order.path ? order.path.length - 1 : 0));
-      ctx.globalAlpha = trail.alpha;
-      const tags = [];
-      if (order.type === 'hold') tags.push('Tenir');
-      if (order.stance) tags.push(stanceNames[order.stance] || order.stance);
-      if (order.ability) tags.push('Capacité');
-      if (selected) { const sp = stepInfo(u); if (sp) drawStepRing(ctx, sp.hex[0], sp.hex[1], color); }
-      if (order.facing != null) {
-        const a = FACING_ANGLES[order.facing];
-        const fe = order.path && order.path.length ? order.path[order.path.length - 1] : null;
-        const p0 = fe ? hexToPixel(fe[0], fe[1]) : hexToPixel(u.q, u.r);
-        ctx.strokeStyle = '#ffffff'; ctx.fillStyle = '#ffffff'; ctx.lineWidth = 2.5;
-        const end = { x: p0.x + Math.cos(a) * HEX_SIZE * 0.95, y: p0.y + Math.sin(a) * HEX_SIZE * 0.95 };
-        const mid = { x: p0.x + Math.cos(a) * HEX_SIZE * 0.55, y: p0.y + Math.sin(a) * HEX_SIZE * 0.55 };
-        ctx.beginPath(); ctx.moveTo(mid.x, mid.y); ctx.lineTo(end.x, end.y); ctx.stroke();
-        arrowHead(ctx, mid, end, 8);
-      }
-      if (tags.length) {
-        ctx.globalAlpha = 1;
-        ctx.font = `900 ${Math.round(HEX_SIZE * 0.32)}px 'Zen Kaku Gothic New', sans-serif`;
-        ctx.textAlign = 'center';
-        const text = tags.join(' · ');
-        const w = ctx.measureText(text).width + 8;
-        ctx.fillStyle = '#000';
-        ctx.fillRect(p0.x - w / 2, p0.y + HEX_SIZE * 0.55, w, HEX_SIZE * 0.42);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillText(text, p0.x, p0.y + HEX_SIZE * 0.88);
-      }
-    }
-    // hover preview of an attack: approach (melee follows the target, shooters walk to their firing position);
-    // the hover preview of a move is drawn by game.js (drawRoutePreview)
-    if (selectedUnit && hoveredHex && canPlan() && !movableTiles.has(`${hoveredHex.q},${hoveredHex.r}`)) {
-      const sel = myUnit(selectedUnit.id);
-      const tgt = (gameState.units || []).find(u => !u.isMine && !u.isAlly && u.q === hoveredHex.q && u.r === hoveredHex.r);
-      const a = sel && tgt && approachTo(sel, tgt);
-      if (a && a.path.length > 1) {
-        const pts = a.path.map(([q, r]) => hexToPixel(q, r));
-        window.drawTrail(ctx, pts, { color, width: 4.5, alpha: 0.9, glow: true, arrow: false });
-        window.drawTrail(ctx, [pts[pts.length - 1], hexToPixel(tgt.q, tgt.r)], { color: '#D8352A', width: 3.5, alpha: 0.75, dash: (sel.range || 1) > 1 ? [3, 8] : null });
-      }
-    }
-    ctx.restore();
-  }
-
   // Orders as data, for the 3D view: [{ unitId, type, path: [[q, r]...] (origin included), target: { id, q, r } | null, stance, facing, ability }]
   function plannedOrders() {
     if (!isSim()) return [];
@@ -761,7 +658,6 @@
           if (animate) {
             const mine = e.byPlayerId === myId;
             notify(mine ? 'Embuscade ! Une de vos unités cachées a surpris l\'ennemi.' : 'Embuscade ! Votre unité est tombée sur un ennemi caché.', mine ? 'success' : 'error');
-            activePings.push({ q: e.q, r: e.r, color: '#ff4020', startTime: performance.now() });
             emitLocal('ambush', { unitId: e.u, playerId: e.playerId, byUnitId: e.by, byPlayerId: e.byPlayerId, q: e.q, r: e.r, playback: true });
           }
           break;
@@ -891,7 +787,7 @@
   window.KBSim = {
     isSim,
     active: () => isSim() && gameState.phase === 'battle',
-    intercept, onState, click, select, pathTo, marchPlan, approachTo, draw, refresh, routeInfo,
+    intercept, onState, click, select, pathTo, marchPlan, approachTo, refresh, routeInfo,
     routeWaypoints: () => routeWaypoints(selectedUnit),
     routeEdited() { const u = selectedUnit && myUnit(selectedUnit.id); if (u && canPlan()) orderAlongRoute(u); else refresh(); },
     routePath: () => { const u = selectedUnit && myUnit(selectedUnit.id); return u ? simRoute(u) : null; },

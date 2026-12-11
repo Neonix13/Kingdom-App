@@ -62,7 +62,7 @@ Puis on ajoute :
 | **Rampe** | pente praticable par tous (coût normal de la pente) posée sur un fort dénivelé pour éviter la falaise automatique |
 | Cavalerie et chars | ne franchissent jamais falaises, murs, échelles ni escaliers |
 
-- **Falaises automatiques** : entre deux cases voisines dont la hauteur diffère de **2 niveaux ou plus**, le bord est une falaise (infranchissable) même sans segment, sauf s'il porte un escalier, une échelle, une rampe, un pont ou une passerelle. Un seul niveau d'écart est une pente douce praticable. Même règle pour le serveur, l'IA, les aperçus, la 2D et la 3D (`KBMapProps.effectiveSegments`, `public/js/mapProps.js`).
+- **Falaises automatiques** : entre deux cases voisines dont la hauteur diffère de **2 niveaux ou plus**, le bord est une falaise (infranchissable) même sans segment, sauf s'il porte un escalier, une échelle, une rampe, un pont ou une passerelle. Un seul niveau d'écart est une pente douce praticable. Même règle pour le serveur, l'IA, les aperçus et la 3D (`KBMapProps.effectiveSegments`, `public/js/mapProps.js`).
 - **Remparts** : on ne monte sur le chemin de ronde (cases `decor.ramparts`) et on n'en descend que par un **escalier de pierre** ou une **échelle** ; tous les autres bords entre une case de rempart et une case voisine hors rempart sont des murs à pic (falaise), quelle que soit la hauteur. Le chemin de ronde reste continu d'une case de rempart à l'autre.
 - **Au-dessus des portes** : chaque case de porte voisine d'un rempart a deux niveaux, le **passage** (en bas) et le **chemin de ronde** au-dessus (à la hauteur du rempart). On y monte depuis une case de rempart voisine, depuis le chemin de ronde d'une porte voisine ou par un escalier / une échelle posés sur le bord ; infanterie, tireurs et généraux seulement (ni cavalerie ni chars). L'unité du haut ne gêne pas le passage : une unité peut se trouver dessous en même temps. Au corps à corps, on ne l'atteint (et elle n'atteint) que par ces accès directs ; sinon seulement par des tirs, avec la portée et la ligne de vue habituelles (elle tire de la hauteur du rempart). Personne ne frappe l'unité juste au-dessus ou juste en dessous. En jeu : sur une case de porte, le clic choisit le niveau atteignable (ou celui où se trouve l'unité si les deux le sont) ; **Alt+clic** prend l'autre niveau.
 
@@ -102,8 +102,6 @@ Changer de posture coûte 2 de vitesse (les généraux n'ont pas de posture). Le
 | Repos | 0 | 2 | 4 | 4 | 4 | 2 |
 | Défense de combat | 0 | 0 | 0 | 4 | 0 | 0 |
 | Défense à distance | 0 | 2 | 4 | 4 | 4 | 2 |
-
-L'outil **Côtés faibles** (vue 2D) colore les bords de chaque unité : vert (face), orange (flanc), rouge (dos).
 
 ## 5. Combat
 

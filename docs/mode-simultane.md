@@ -2,14 +2,14 @@
 
 Tous les joueurs donnent leurs ordres en même temps, en secret, puis le serveur résout tous les ordres ensemble, case par case (« ticks »). Le mode se choisit dans la salle (hôte) : **Mode de tour → Simultané (ordres secrets)**.
 
-Code : `game/turns/simultaneous.js` (contrôleur, protocole documenté en tête de fichier), `game/rules/resolve.js` (résolution), `game/protocol.js` (minuteurs, validation, envoi), `public/js/simultaneous.js` (client 2D). Valeurs réglables : `RULES.simultaneous` dans `public/js/rules.js`. Calcul d'un combat et effets des postures : [postures-et-combat.md](postures-et-combat.md).
+Code : `game/turns/simultaneous.js` (contrôleur, protocole documenté en tête de fichier), `game/rules/resolve.js` (résolution), `game/protocol.js` (minuteurs, validation, envoi), `public/js/simultaneous.js` (client). Valeurs réglables : `RULES.simultaneous` dans `public/js/rules.js`. Calcul d'un combat et effets des postures : [postures-et-combat.md](postures-et-combat.md).
 
 ## Déroulé d'un tour
 
 1. **Planification** : chaque joueur sélectionne ses unités et leur donne des ordres (`set_orders`). Les ordres ne sont jamais envoyés aux autres joueurs ni aux spectateurs.
 2. **Validation** : bouton « Ordres prêts » (`commit_orders`). « Modifier les ordres » (`cancel_commit`) annule la validation tant que la résolution n'a pas commencé ; on ne peut pas changer des ordres validés. Chacun voit qui a validé, jamais quoi.
 3. La résolution démarre quand **tous les joueurs en vie ont validé**, ou à l'expiration du **minuteur de planification** (les ordres déjà donnés sont exécutés, même non validés). Un joueur **déconnecté** compte comme prêt 30 s après le plus tardif de ces deux instants : sa déconnexion, le début de la planification. Ses ordres déjà donnés s'appliquent et ses autres unités tiennent. Il abandonne après 10 min d'absence, comme en mode classique.
-4. **Lecture** : chaque client rejoue la chronologie tick par tick (animation 2D/3D, combats), puis le tour suivant commence. La durée estimée de la lecture vaut 700 ms par tick, plus 1300 ms par tick avec combat, et au moins 1,5 s. Le minuteur du tour suivant ne démarre qu'à la fin de cette durée. Le client peut passer la lecture et planifier aussitôt.
+4. **Lecture** : chaque client rejoue la chronologie tick par tick (animation 3D, combats), puis le tour suivant commence. La durée estimée de la lecture vaut 700 ms par tick, plus 1300 ms par tick avec combat, et au moins 1,5 s. Le minuteur du tour suivant ne démarre qu'à la fin de cette durée. Le client peut passer la lecture et planifier aussitôt.
 
 Il n'y a ni initiative ni manches : un tour = une planification + une résolution. L'heure avance d'un cran par tour (jour / nuit comme en mode classique).
 
