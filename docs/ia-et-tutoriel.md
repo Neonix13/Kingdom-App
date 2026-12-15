@@ -68,7 +68,7 @@ Défense : phalange « Encaisser » contre les tirs ; au corps à corps, contre-
 - Une IA visée par une attaque répond en ~1 s (pas les 20 s du minuteur de défense).
 
 ### Mode simultané
-Chaque planification, l'IA envoie tous ses ordres (`set_orders`, `replace: true`, dans la limite des points de commandement : attaques/charges d'abord, capacité et motivation du général, puis déplacements) puis les valide (`commit_orders`). Chaque ordre est d'abord vérifié avec la règle du serveur (`room.turns.validateOrder`) : un ordre refusé faisait rejeter tout le lot.
+Chaque planification, l'IA envoie tous ses ordres (`set_orders`, `replace: true`, une par unité : attaques/charges d'abord, capacité et motivation du général, puis déplacements) puis les valide (`commit_orders`). Chaque ordre est d'abord vérifié avec la règle du serveur (`room.turns.validateOrder`) : un ordre refusé faisait rejeter tout le lot.
 - Un tireur ne bouge pas quand il a un ordre d'attaque : hors de portée, il marche d'abord vers une position de tir (loin des unités de mêlée ennemies).
 - Le général attaque quand le duel lui est favorable (mêmes critères qu'en séquentiel) ou une unité affaiblie.
 - Long trajet sans ennemi en vue : posture Marche (le changement coûte la vitesse du tour, la posture la rend ensuite).

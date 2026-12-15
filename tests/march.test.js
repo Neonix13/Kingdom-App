@@ -162,7 +162,7 @@ test('simultané : un déplacement en marche marche ce tour-ci, puis l\'ordre es
   const pre = room.sim.orders.p0[A.id];
   assert.ok(pre, 'ordre prérempli pour le tour suivant');
   assert.deepEqual(pre.path, route.slice(3, 6));
-  assert.equal(T.stateFor(room, 'p0').planning.commandPoints.used, 1, 'compte comme un ordre');
+  assert.ok(T.stateFor(room, 'p0').planning.myOrders[A.id], 'compte comme un ordre');
   T.resolve(room, 2);
   assert.deepEqual([A.q, A.r], [7, 4]);
   T.resolve(room, 3);
@@ -198,4 +198,38 @@ test('simultané : une posture prévue au-delà de la partie de marche faite ce 
   assert.equal(A.stance, before, 'pas de changement de posture avant l\'étape prévue');
   T.resolve(room, 2);
   assert.equal(A.stance, 'defense_combat', 'posture prise au tour où la marche atteint l\'étape');
+});
+
+test('simultané : l\'orientation demandée à l\'arrivée d\'une marche s\'applique au bout de la route, pas à la fin du premier tour', () => {
+  const { room, A, B, T } = simSetup();
+  put(room, A, 1, 4); put(room, B, 13, 8);
+  A.facing = 0;
+  const route = [[2, 4], [3, 4], [4, 4], [5, 4], [6, 4], [7, 4], [8, 4], [9, 4]];
+  assert.ok(T.setOrders(room, 'p0', { [A.id]: { type: 'move', path: route, march: true, facing: 4 } }).ok);
+  T.resolve(room, 1);
+  assert.deepEqual([A.q, A.r], [4, 4]);
+  assert.equal(A.facing, 0, 'en route : l\'unité regarde où elle va');
+  assert.equal(room.sim.orders.p0[A.id].facing, 4, 'l\'orientation suit la marche');
+  T.resolve(room, 2);
+  assert.equal(A.facing, 0);
+  T.resolve(room, 3);
+  assert.deepEqual([A.q, A.r], [9, 4]);
+  assert.equal(A.facing, 4, 'orientée comme demandé à l\'arrivée');
+});
+
+test('marche (classique) : l\'orientation donnée pour l\'arrivée attend la fin de la marche', () => {
+  const { room, me, mine, enemy, place, newTurn } = battleRoom();
+  place(mine, 1, 3); place(enemy, 0, 0); newTurn();
+  assert.ok(room.marchUnit(me.id, mine.id, ROUTE).ok);
+  const before = mine.facing;
+  assert.ok(room.rotateFacing(me.id, mine.id, 4, { arrival: true }).ok);
+  assert.equal(mine.facing, before, 'pas d\'orientation tout de suite');
+  assert.equal(mine.march.facing, 4);
+  newTurn(); room.runMarches(me.id);
+  assert.deepEqual([mine.q, mine.r], [7, 3]);
+  assert.notEqual(mine.facing, 4, 'en route');
+  newTurn(); room.runMarches(me.id);
+  assert.deepEqual([mine.q, mine.r], [8, 3]);
+  assert.equal(mine.march, null);
+  assert.equal(mine.facing, 4, 'orientée à l\'arrivée');
 });

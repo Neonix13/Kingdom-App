@@ -154,7 +154,7 @@ Combats à coût égal après : les infanteries s'équilibrent (victoires moyenn
 
 - La plupart des capacités de généraux ne sont pas implémentées (les capacités d'unités le sont depuis, voir ci-dessous).
 - Le simulateur séquentiel ne recrute jamais de Char (le budget de sa catégorie est inférieur à son coût).
-- La Force reste la statistique la plus forte (attaque, défense et duel des généraux) ; la Stratégie ne compte que pour l'initiative, la vision et les points de commandement.
+- La Force reste la statistique la plus forte (attaque, défense et duel des généraux) ; la Stratégie ne compte que pour l'initiative et la vision.
 
 ## Capacités des unités (novembre 2026)
 

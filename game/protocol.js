@@ -468,7 +468,6 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
     emitBuild(tx, 'all', (r) => {
       const own = r.role === 'player' && sim.planningStartsFor[r.member.id] != null ? sim.planningStartsFor[r.member.id] : startsAt;
       const msg = { event: 'planning_start', turn: room.turn, startsAt: own, endsAt: sec > 0 ? own + sec * 1000 : null, ...room.timeState() };
-      if (r.role === 'player') msg.commandPoints = { max: room.turns.commandPoints(room, r.member.id) };
       return msg;
     });
   }
@@ -1249,7 +1248,7 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
 
   H.rotate_facing = (connId, data) => withRoom(v.roomCode(data.roomCode), (tx) => {
     const p = requireTurn(tx, connId);
-    engine(tx.room.rotateFacing(p.id, v.id(data.unitId), v.int(data.facing, 0, 5, 'invalid_facing', 'Orientation invalide.')));
+    engine(tx.room.rotateFacing(p.id, v.id(data.unitId), v.int(data.facing, 0, 5, 'invalid_facing', 'Orientation invalide.'), { arrival: data.arrival === true }));
     tx.dirty = true;
     autoEndFlow(tx);
     emitState(tx);
@@ -1347,7 +1346,7 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
     if (data.turn != null && data.turn !== room.turn) fail('stale_turn', 'Ce tour est déjà résolu.');
     const res = engine(room.turns.setOrders(room, p.id, data.orders, data.replace === true));
     tx.dirty = true;
-    reply(tx, connId, { event: 'orders_update', turn: room.turn, orders: res.orders, commandPoints: res.commandPoints, committed: !!room.sim.committed[p.id] });
+    reply(tx, connId, { event: 'orders_update', turn: room.turn, orders: res.orders, committed: !!room.sim.committed[p.id] });
   });
 
   H.commit_orders = (connId, data) => withRoom(v.roomCode(data.roomCode), (tx) => {

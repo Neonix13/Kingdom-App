@@ -477,7 +477,7 @@ function setMode(mode) {
   KBNet.send('set_mode', { mode });
 }
 
-const SETTING_KEYS = ['turnsPerHalfDay', 'victoryMode', 'maxTurns', 'victoryPoints', 'turnTimer', 'spectatorVision', 'planningTimer', 'commandPoints', 'attackerBonus'];
+const SETTING_KEYS = ['turnsPerHalfDay', 'victoryMode', 'maxTurns', 'victoryPoints', 'turnTimer', 'spectatorVision', 'planningTimer', 'attackerBonus'];
 const VMODE_HINTS = {
   annihilation: 'Tuer le général ennemi. Pas d\'objectifs ni de score ; avec une limite de tours, l\'armée la plus forte gagne.',
   capture: 'Tenir les objectifs de la carte pour marquer des points ; tuer le général ennemi fait aussi gagner.',

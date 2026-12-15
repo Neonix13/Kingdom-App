@@ -29,6 +29,7 @@
     ensure();
     const at = anchor || { q: unit.q, r: unit.r };
     drag = { bridge, unit, at, arrival: at.q !== unit.q || at.r !== unit.r, facing: null, moving };
+    if (anchor && anchor.march) drag.arrival = true;
     return true;
   }
   function move(hex, clientX, clientY) {
@@ -66,11 +67,12 @@
     if (svg) svg.style.display = 'none';
     if (label) label.style.display = 'none';
     if (!apply || facing == null) return true;
-    if (!moving) { bridge.setUnitFacing(unit, facing); return true; }
+    if (!moving) { bridge.setUnitFacing(unit, facing, at); return true; }
     let tries = 0;
     const tryApply = () => {
       const fresh = bridge.selectedUnit && bridge.selectedUnit.id === unit.id ? bridge.selectedUnit : unit;
-      if (bridge.orientAnchor && bridge.orientAnchor(fresh, at)) bridge.setUnitFacing(fresh, facing);
+      const a = bridge.orientAnchor && bridge.orientAnchor(fresh, at);
+      if (a) bridge.setUnitFacing(fresh, facing, a);
       else if (++tries < 40) setTimeout(tryApply, 50);
     };
     tryApply();

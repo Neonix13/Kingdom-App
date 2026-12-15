@@ -13,7 +13,6 @@
 
   const st = {
     orders: {},          // my orders as stored by the server
-    cp: { max: 0, used: 0 },
     committed: false,
     committedIds: [],
     lastStatus: null,    // freshest commit_status { turn, committed }
@@ -445,7 +444,7 @@
       return;
     }
     phase.textContent = `Tour ${gameState.turn} · Planification`;
-    document.getElementById('sim-cp').textContent = isSpectator ? '' : `Ordres ${st.cp.used}/${st.cp.max}`;
+    document.getElementById('sim-cp').textContent = isSpectator ? '' : `Ordres ${Object.keys(st.orders).length}`;
     const alive = gameState.players.filter(p => !p.isEliminated);
     document.getElementById('sim-status').innerHTML = alive.map(p => {
       const ok = st.committedIds.includes(p.id);
@@ -490,7 +489,7 @@
 
   function planning() {
     if (!isSim()) return null;
-    return { turn: gameState.turn, endsAt: st.endsAt, startsAt: st.startsAt, commandPoints: { ...st.cp }, committed: st.committed, committedIds: st.committedIds.slice(), canPlan: canPlan(), tool: st.tool };
+    return { turn: gameState.turn, endsAt: st.endsAt, startsAt: st.startsAt, orderCount: Object.keys(st.orders).length, committed: st.committed, committedIds: st.committedIds.slice(), canPlan: canPlan(), tool: st.tool };
   }
 
   // ---------- state sync ----------
@@ -500,7 +499,6 @@
     st.endsAt = pl.endsAt;
     st.startsAt = pl.startsAt;
     if (pl.myOrders) st.orders = pl.myOrders;
-    if (pl.commandPoints) st.cp = pl.commandPoints;
     if (pl.myCommitted != null) st.committed = pl.myCommitted;
     st.committedIds = st.lastStatus && st.lastStatus.turn === pl.turn ? st.lastStatus.committed : (pl.committed || []);
   }
@@ -531,7 +529,6 @@
 
   function onOrders(data) {
     st.orders = data.orders || {};
-    st.cp = data.commandPoints || st.cp;
     st.committed = !!data.committed;
     if (selectedUnit) computeTiles(myUnit(selectedUnit.id));
     renderBar(); render();
@@ -628,7 +625,13 @@
         case 'move': case 'flee': {
           if (!u) break;
           if (animate) {
-            unitAnimations[u.id] = { path: [e.to], fromQ: e.from[0], fromR: e.from[1], startTime: now };
+            // one step per tick, walked over the whole tick (no dash then wait); the hex before and the one after
+            // (next tick) let the walk round its turns and run on without stopping
+            const was = unitAnimations[u.id];
+            const prev = was && was.path.length === 1 && was.path[0][0] === e.from[0] && was.path[0][1] === e.from[1] ? [was.fromQ, was.fromR] : null;
+            const pb = st.playback, nt = pb && pb.data.ticks[pb.index];
+            const ne = nt && nt.events.find((x) => (x.k === 'move' || x.k === 'flee') && x.u === e.u && x.from && x.from[0] === e.to[0] && x.from[1] === e.to[1]);
+            unitAnimations[u.id] = { path: [e.to], fromQ: e.from[0], fromR: e.from[1], startTime: now, stepMs: S.playback.tickMs, hold: ne ? 250 : 0, prev, next: ne ? ne.to : null };
             emitLocal('unit_move_anim', { unitId: u.id, fromQ: e.from[0], fromR: e.from[1], path: [e.to], playback: true });
             moved = true;
           }
@@ -736,7 +739,6 @@
         return true;
       case 'planning_start':
         st.turn = data.turn; st.endsAt = data.endsAt; st.startsAt = data.startsAt;
-        if (data.commandPoints) st.cp = { ...st.cp, max: data.commandPoints.max };
         emitLocal(event, data);
         renderBar();
         return true;

@@ -187,9 +187,6 @@ body.hud-d #hud-root { display: block; }
 .hud-orders .hd { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: #000; color: #fff; }
 .hud-orders .hd .t { font: 400 17px var(--hud-display); }
 .hud-orders .hd .c { font: 400 20px var(--hud-display); }
-.hud-orders .pips { display: flex; gap: 4px; padding: 8px 12px; border-bottom: 3px solid #000; }
-.hud-orders .pips i { flex: 1; height: 11px; border: 2px solid #000; background: #fff; }
-.hud-orders .pips i.u { background: var(--hud-red); }
 .hud-orders .list { overflow-y: auto; min-height: 0; }
 .hud-orders .ord { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 3px solid #000; cursor: pointer; }
 .hud-orders .ord:hover { background: #f1f1f1; }
@@ -770,7 +767,6 @@ body.hud-d #toolbar .tuto-highlight { outline: 3px solid var(--hud-red); outline
 .hud-cmd .hd .c { font-size: 20px; white-space: nowrap; } .hud-cmd .hd .c small { font-size: 13px; }
 .hud-cmd .fold { width: 24px; height: 24px; flex-shrink: 0; padding: 0; border: 2px solid #fff; background: #000; color: #fff; font: 900 14px/1 var(--hud-body); cursor: pointer; }
 .hud-cmd .fold:hover { background: var(--hud-red); }
-.hud-cmd .pips { padding: 7px 12px; }
 .hud-cmd .list { overflow-y: auto; overflow-x: hidden; min-height: 0; scrollbar-width: thin; }
 .hud-cmd .cu { position: relative; display: flex; align-items: center; gap: 9px; padding: 6px 10px 8px 12px; border-bottom: 2px solid #000; cursor: pointer; background: #fff; }
 .hud-cmd .cu:hover { background: #f1eee8; }
@@ -798,7 +794,6 @@ body.hud-d #toolbar .tuto-highlight { outline: 3px solid var(--hud-red); outline
 .hud-cmd.folded .hd { flex-direction: column; gap: 4px; padding: 6px 4px; }
 .hud-cmd.folded .hd .t, .hud-cmd.folded .foot, .hud-cmd.folded .cu .tx, .hud-cmd.folded .cu .v, .hud-cmd.folded .cu button { display: none; }
 .hud-cmd.folded .hd .c { font-size: 16px; } .hud-cmd.folded .hd .c small { font-size: 11px; }
-.hud-cmd.folded .pips { flex-wrap: wrap; gap: 2px; padding: 5px; } .hud-cmd.folded .pips i { flex: 0 0 calc(50% - 1px); height: 7px; border-width: 1.5px; }
 .hud-cmd.folded .cu { justify-content: center; padding: 7px 4px 9px; }
 .hud-cmd.folded .who { padding: 5px 4px; justify-content: center; }
 .hud-cmd.folded .who span { font-size: 0; width: 12px; height: 12px; padding: 0; background: currentColor; }

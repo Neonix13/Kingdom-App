@@ -644,7 +644,8 @@ function run(room, ordersByPlayer, seed) {
       }
       if (c.pendingStance && !c.u.isFleeing) { applyStance(c.u, c.pendingStance); c.pendingStance = null; }
       if (c.pendingSteps && c.pendingSteps.length && !c.u.isFleeing) { applyStance(c.u, c.pendingSteps[c.pendingSteps.length - 1].stance); c.pendingSteps = null; }
-      if (c.o.facing != null && !c.u.isFleeing && !c.struck) {
+      // a march that goes on keeps its facing for the end of the route
+      if (c.o.facing != null && !c.u.isFleeing && !c.struck && !(c.o.marchRest && c.o.marchRest.length)) {
         c.u.facing = c.o.facing;
         room._record('facing', { u: c.u.id, f: c.o.facing });
         sendSeen(c.u, { k: 'facing', u: c.u.id, f: c.o.facing });

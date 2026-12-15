@@ -2,9 +2,6 @@
 
 À FAIRE
 
--   la direction pour un déplacement future n'est pas prise en compte il faut corriger
--   Les unité semblent avoirs des accout entres les cases quand elles avances j'aimerais quelque choses de plus réaliste
--   supprimer les points de commandements un général peut donner des ordre à toutes ses troupes
 
 
 
@@ -20,6 +17,9 @@ Nouveau:
 -------
 
 FAIT (15/12/2026)
+- points de commandement supprimés : le général peut donner un ordre à toutes ses troupes chaque tour (réglage retiré du salon, compteur « Ordres » sans limite)
+- orientation à l'arrivée d'un déplacement sur plusieurs tours : prise au bout de la marche (et plus à la fin du premier tour, ni oubliée ensuite), modes simultané et classique ; la flèche est dessinée au bout de la marche
+- déplacement des unités plus fluide : en relecture simultanée, chaque pas dure tout l'instant et enchaîne sur le suivant sans arrêt (plus de course puis d'attente à chaque case) ; les virages sont arrondis au lieu de casser au centre des cases (deux modes)
 - trajet visible dès la sélection d'une unité : le survol montre la route, un clic donne l'ordre (plus besoin d'un premier clic pour activer le tracé) ; en simultané, l'ordre déjà donné (et son sceau de posture) reste affiché tant que la souris ne trace pas un nouveau trajet
 - fanions : la barre de moral disparaît d'un coup en dézoomant (plus de barre pâle qui semble vide)
 - cris des unités à chaque ordre validé (déplacement « Hā ! », attaque « Shā ! », posture, se tourner, construire / saboter, motiver, capacité, fin de manche : clameur de l'armée) ; général seul, voix plus graves pour les unités lourdes ; disparaître ne crie pas

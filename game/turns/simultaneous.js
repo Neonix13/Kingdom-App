@@ -3,7 +3,7 @@
 //
 // ---- Protocol (game/protocol.js) ----
 // Room settings (lobby, host only): mode 'simultaneous' (set_mode), settings.planningTimer (s, 0 = none, else 15-600,
-// default 90), settings.commandPoints (0 = 2 + ceil(Strategy / 3), else a fixed number of orders per turn).
+// default 90). Every unit may receive an order each turn.
 //
 // Actions (battle phase, players only):
 //   set_orders     { orders: { [unitId]: order | null }, replace?: bool, turn? }   replace = the whole set (default: merge, null clears)
@@ -16,21 +16,21 @@
 //                        + optional stanceSteps: [{ at: n, stance }] (with a path: several changes, each after its step, -2 speed each)
 //                        + optional unitAbility: { kind: 'sabotage'|'build'|'vanish', q?, r?, build? } (espion, bâtisseurs, assassin;
 //                          ability cost in speed, applied at the start of the resolution)
-//                  -> orders_update { turn, orders, commandPoints: { max, used }, committed }   (to the sender only)
+//                  -> orders_update { turn, orders, committed }   (to the sender only)
 //   commit_orders  {}  -> commit_status to everyone; when every living player has committed (or is absent for
 //                         absentTurnMs), or when the planning timer expires, the turn resolves.
 //   cancel_commit  {}  -> commit_status
 //
 // Events:
-//   planning_start { turn, endsAt|null, startsAt (after the playback), commandPoints: { max } (players) }
+//   planning_start { turn, endsAt|null, startsAt (after the playback) }
 //   commit_status  { turn, committed: [playerId], waiting: [playerId] }            (booleans only, never orders)
 //   resolution     { turn, seed, durationMs, startedAt, elapsedMs, start: { units }, ticks: [{ t, events }] }
 //                  per recipient: events filtered by what it saw at each tick (resolve.js); spectators get the full
 //                  timeline when spectatorVision is 'full' (nothing otherwise). Sent again on reconnection while the
 //                  playback is running (elapsedMs > 0). Followed by game_state (new turn) and the usual
 //                  objective_captured / time_change / game_over events.
-//   game_state.planning = { turn, endsAt, startsAt, committed: [playerId], commandPoints: { max, used },
-//                           myOrders, myCommitted, playbackEndsAt }   (myOrders / commandPoints: players only)
+//   game_state.planning = { turn, endsAt, startsAt, committed: [playerId], myOrders, myCommitted, playbackEndsAt }
+//                           (myOrders: players only)
 const resolveRules = require('../rules/resolve');
 const rules = require('../rules');
 const { hexDistance, hexKey, segmentEdgeKey } = require('../HexUtils');
@@ -62,19 +62,17 @@ function beginRound(room, first) {
   if (!first) prefillMarches(room);
 }
 
-// Standing marches become this turn's move orders (they use command points; when none is left the march waits).
+// Standing marches become this turn's move orders.
 // The player can edit or remove them: a march whose order is gone or replaced ends after the resolution.
 function prefillMarches(room) {
   const sim = ensureSim(room);
   for (const p of alivePlayers(room)) {
-    const max = commandPoints(room, p.id);
     for (const u of p.units) {
       if (!u.march || u.q === null) continue;
       if (u.isFleeing || room.marchContact(p.id, u)) { u.march = null; continue; }
-      const res = validateOrder(room, p.id, u, { type: 'move', path: u.march.route, march: true, stanceSteps: u.march.stances || undefined });
+      const res = validateOrder(room, p.id, u, { type: 'move', path: u.march.route, march: true, stanceSteps: u.march.stances || undefined, facing: u.march.facing != null ? u.march.facing : undefined });
       if (res.error || !res.order) { if (!(u.speedRemaining > 0)) sim.marchPaused[u.id] = true; else u.march = null; continue; }
       const mine = sim.orders[p.id] || (sim.orders[p.id] = {});
-      if (Object.keys(mine).length >= max) { sim.marchPaused[u.id] = true; continue; }
       mine[u.id] = res.order;
     }
   }
@@ -94,17 +92,9 @@ function updateMarches(room, orders) {
       u.march = { route: o.marchRest.map(s => s.slice()), dest: o.marchRest[o.marchRest.length - 1].slice() };
       const later = (o.stanceSteps || []).filter(s => s.at > o.path.length).map(s => ({ at: s.at - o.path.length, stance: s.stance }));
       if (later.length) u.march.stances = later;
+      if (o.facing != null) u.march.facing = o.facing;
     }
   }
-}
-
-function commandPoints(room, playerId) {
-  const fixed = room.settings.commandPoints;
-  if (fixed > 0) return fixed;
-  const p = room.getPlayer(playerId);
-  const g = p && p.units.find(u => u.isGeneral);
-  const C = RULES.simultaneous.commandPoints;
-  return C.base + Math.ceil(((g && g.strategy) || 10) / C.strategyDivisor);
 }
 
 function hasStance(room, id) {
@@ -274,7 +264,6 @@ const simultaneous = {
   endTurn() { return { newRound: false, fled: [] }; },
   settle() { return null; },
 
-  commandPoints,
 
   setOrders(room, playerId, orders, replace = false) {
     const sim = ensureSim(room);
@@ -293,11 +282,8 @@ const simultaneous = {
       if (res.error) return res;
       if (res.order) next[unitId] = res.order; else delete next[unitId];
     }
-    const max = commandPoints(room, playerId);
-    const used = Object.keys(next).length;
-    if (used > max) return { error: `Points de commandement insuffisants (${used}/${max}).` };
     sim.orders[playerId] = next;
-    return { ok: true, orders: next, commandPoints: { max, used } };
+    return { ok: true, orders: next };
   },
 
   commit(room, playerId, on = true) {
@@ -390,7 +376,6 @@ const simultaneous = {
       const mine = (sim.orders && sim.orders[playerId]) || {};
       planning.myOrders = mine;
       planning.myCommitted = !!sim.committed[playerId];
-      planning.commandPoints = { max: commandPoints(room, playerId), used: Object.keys(mine).length };
     }
     return { planning };
   },

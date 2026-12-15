@@ -248,18 +248,21 @@ test('simultané : déterminisme — même salle, mêmes ordres, même graine �
   assert.ok(diff, 'une autre graine donne d\'autres dés');
 });
 
-test('simultané : points de commandement, validation des ordres', () => {
+test('simultané : toutes les unités peuvent recevoir un ordre (pas de points de commandement)', () => {
+  const { room, A, T } = setup({ p0: [{ typeId: 'soldats', count: 9 }] });
+  A.forEach((u, i) => put(room, u, 2 + (i % 5), 3 + Math.floor(i / 5) * 2));
+  const orders = Object.fromEntries(A.map(u => [u.id, { type: 'hold', stance: 'defense_combat' }]));
+  const res = T.setOrders(room, 'p0', orders);
+  assert.ok(res.ok, res.error);
+  assert.equal(Object.keys(res.orders).length, A.length);
+  assert.equal(T.commandPoints, undefined);
+});
+
+test('simultané : validation des ordres', () => {
   const { room, A, B, T } = setup({ p0: [{ typeId: 'soldats', count: 2 }, { typeId: 'archer', count: 1 }] });
-  const GENERALS = require('../game/data/generals');
-  const strat = (id) => GENERALS.find(g => g.id === id).strategy;
-  assert.equal(T.commandPoints(room, 'p0'), 2 + Math.ceil(strat('ou_ki') / 3), 'Ou Ki : 2 + ⌈Stratégie/3⌉');
-  assert.equal(T.commandPoints(room, 'p1'), 2 + Math.ceil(strat('mou_bu') / 3));
   put(room, A[0], 4, 4); put(room, A[1], 4, 5); put(room, A[2], 3, 4); put(room, B[0], 12, 8);
-  room.settings.commandPoints = 1;
-  assert.match(T.setOrders(room, 'p0', { [A[0].id]: { type: 'hold', stance: 'defense_combat' }, [A[1].id]: { type: 'move', path: [[5, 5]] } }).error, /commandement/);
   assert.ok(T.setOrders(room, 'p0', { [A[0].id]: { type: 'hold' } }).ok, 'tenir sans posture ne coûte rien');
   assert.deepEqual(room.sim.orders.p0, {});
-  room.settings.commandPoints = 0;
   assert.match(T.setOrders(room, 'p0', { [A[0].id]: { type: 'move', path: [[5, 4], [6, 4], [7, 4], [8, 4]] } }).error, /trop long/);
   assert.match(T.setOrders(room, 'p0', { [A[0].id]: { type: 'move', path: [[5, 4], [7, 4]] } }).error, /Chemin invalide/);
   assert.match(T.setOrders(room, 'p0', { [A[0].id]: { type: 'move', path: [[5, 4], [6, 4], [7, 4]], stance: 'defense_combat' } }).error, /trop long/, 'la posture coûte 1');

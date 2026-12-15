@@ -466,7 +466,7 @@ export async function mountGameView(bridge, { container }) {
     // pieces after the first one (drawn with the standing marches)
     const marchArrows = [], forkSegs = [];
     const sameDir = (x, y) => !!(x && y && x[0] === y[0] && x[1] === y[1]);
-    const marchPieces = (unitId, full, base, firstFacing) => {
+    const marchPieces = (unitId, full, base, firstFacing, lastFacing = null) => {
       const u = shownUnits.find((x) => String(x.id) === String(unitId));
       const stops = [];
       if (base > 0 && base < full.length - 1) stops.push({ i: base, facing: firstFacing || lastStepDir(full.slice(0, base + 1)), now: true });
@@ -481,7 +481,7 @@ export async function mountGameView(bridge, { container }) {
         pieces.push({ a: start, b: st.i, facing: st.facing, now: !!st.now });
         start = st.i;
       }
-      pieces.push({ a: start, b: full.length - 1, facing: lastStepDir(full), now: false });
+      pieces.push({ a: start, b: full.length - 1, facing: lastFacing || lastStepDir(full), now: false });
       // a piece leaving this turn's (coloured) piece starts in the player's colour and fades to grey
       for (let k = 1; k < pieces.length; k++) pieces[k].afterNow = pieces[k - 1].now;
       return pieces.map((pc) => {
@@ -498,7 +498,8 @@ export async function mountGameView(bridge, { container }) {
     const withFacing = (list) => list.map((o) => {
       if (o.type === 'move' && o.marchRest && o.marchRest.length && o.path && o.path.length) {
         const base = o.path.length - 1;
-        const pieces = marchPieces(o.unitId, [...o.path, ...o.marchRest], base, o.facing != null ? FDIRS[((o.facing % 6) + 6) % 6] : null);
+        // the chosen facing is taken at the end of the whole march, not at this turn's stop
+        const pieces = marchPieces(o.unitId, [...o.path, ...o.marchRest], base, null, o.facing != null ? FDIRS[((o.facing % 6) + 6) % 6] : null);
         for (const pc of pieces.slice(1)) forkSegs.push({ unitId: o.unitId, type: 'move', path: pc.path, fadeFrom: pc.afterNow ? bridge.getPlayerColor(bridge.myId) : undefined });
         // first piece: this turn in the player's colour (then grey if it runs on past this turn's stop)
         return { ...o, path: pieces[0].path, from: pieces[0].b > base ? base : undefined };
@@ -516,7 +517,7 @@ export async function mountGameView(bridge, { container }) {
     else ordersLayer.clear();
     // standing marches (a march ordered this turn is drawn with its order), and the grey pieces of the ordered ones
     const marches = (window.marchPaths ? window.marchPaths().filter((m) => !(m.planned && bridge.simultaneous && !bridge.playback)) : [])
-      .flatMap(({ u, path }) => marchPieces(u.id, path, 0, null).map((pc) => ({ unitId: u.id, type: 'move', path: pc.path })))
+      .flatMap(({ u, path, planned }) => marchPieces(u.id, path, 0, null, !planned && u.march && u.march.facing != null ? FDIRS[((u.march.facing % 6) + 6) % 6] : null).map((pc) => ({ unitId: u.id, type: 'move', path: pc.path })))
       .concat(forkSegs);
     // the turns after this one are drawn grey (only this turn's part takes the player colour)
     if (marches.length) marchLayer.show(marches, '#9a9a9a', null, sel ? sel.id : null); else marchLayer.clear();
@@ -575,9 +576,12 @@ export async function mountGameView(bridge, { container }) {
   function animatedPos(u) {
     const a = bridge.unitAnimations[u.id];
     if (!a) return null;
-    const stepF = (performance.now() - a.startTime) / bridge.ANIM_STEP_MS;
+    const ms = a.stepMs || bridge.ANIM_STEP_MS;
+    const el = performance.now() - a.startTime;
+    if (el >= a.path.length * ms + (a.hold || 0)) return null;
+    // held a moment at the end (the next step follows): stay on the last hex, still walking
+    const stepF = Math.min(a.path.length - 1e-6, el / ms);
     const step = Math.floor(stepF);
-    if (step >= a.path.length) return null;
     const from = step === 0 ? [a.fromQ, a.fromR] : a.path[step - 1];
     const to = a.path[step];
     const p0 = world.hexToWorld(from[0], from[1]), p1 = world.hexToWorld(to[0], to[1]);
@@ -585,7 +589,32 @@ export async function mountGameView(bridge, { container }) {
     // stone stairs between the two hexes: walk their switchback (foot, flights, landings) instead of cutting across
     const route = stairRoute(from, to);
     if (route) return alongPolyline([p0, ...route, p1], k);
-    return { x: p0.x + (p1.x - p0.x) * k, z: p0.z + (p1.z - p0.z) * k, heading: Math.atan2(p1.x - p0.x, p1.z - p0.z) };
+    // the hex centres in a row, the turns rounded (no sharp change of direction on each hex)
+    const hexes = [...(a.prev ? [a.prev] : []), [a.fromQ, a.fromR], ...a.path, ...(a.next ? [a.next] : [])];
+    const pts = hexes.map((h) => world.hexToWorld(h[0], h[1]));
+    return roundedAlong(pts, (a.prev ? 1 : 0) + stepF);
+  }
+  // point at s (in steps from pts[0]) on the polyline through pts, each inner corner replaced by a curve starting and
+  // ending ROUND of a step from it; the heading follows the curve
+  const ROUND = 0.4;
+  function roundedPoint(pts, s) {
+    const n = pts.length - 1;
+    s = Math.max(0, Math.min(n, s));
+    const i = Math.round(s);
+    if (i > 0 && i < n && Math.abs(s - i) < ROUND) {
+      const V = pts[i], A = pts[i - 1], B = pts[i + 1];
+      const P = { x: V.x + (A.x - V.x) * ROUND, z: V.z + (A.z - V.z) * ROUND }, Q = { x: V.x + (B.x - V.x) * ROUND, z: V.z + (B.z - V.z) * ROUND };
+      const t = (s - (i - ROUND)) / (2 * ROUND), w0 = (1 - t) * (1 - t), w1 = 2 * (1 - t) * t, w2 = t * t;
+      return { x: w0 * P.x + w1 * V.x + w2 * Q.x, z: w0 * P.z + w1 * V.z + w2 * Q.z };
+    }
+    const j = Math.min(n - 1, Math.floor(s)), k = s - j;
+    return { x: pts[j].x + (pts[j + 1].x - pts[j].x) * k, z: pts[j].z + (pts[j + 1].z - pts[j].z) * k };
+  }
+  function roundedAlong(pts, s) {
+    const p = roundedPoint(pts, s);
+    const n = pts.length - 1;
+    const a = roundedPoint(pts, Math.max(0, s - 0.02)), b = roundedPoint(pts, Math.min(n, s + 0.02));
+    return { x: p.x, z: p.z, heading: Math.atan2(b.x - a.x, b.z - a.z) };
   }
   function stairRoute(from, to) {
     const a = `${from[0]},${from[1]}`, b = `${to[0]},${to[1]}`;

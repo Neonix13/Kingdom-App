@@ -507,8 +507,7 @@ function startAnimLoop() {
       const a = unitAnimations[id];
       const totalSteps = a.path.length;
       const elapsed = now - a.startTime;
-      const currentStep = Math.floor(elapsed / ANIM_STEP_MS);
-      if (currentStep >= totalSteps) {
+      if (elapsed >= totalSteps * (a.stepMs || ANIM_STEP_MS) + (a.hold || 0)) {
         delete unitAnimations[id];
       } else {
         anyActive = true;
@@ -609,9 +608,12 @@ function facingToward(unit, hex) {
   });
   return best;
 }
-function setUnitFacing(unit, facing) {
+// anchor.march: the facing is for the end of the unit's standing march (taken on arrival)
+function setUnitFacing(unit, facing, anchor = null) {
   if (window.KBSim && KBSim.active()) { KBSim.setFacing(unit, facing); return; }
-  if (gameState?.currentPlayerId !== myId || unit.facing === facing) return;
+  if (gameState?.currentPlayerId !== myId) return;
+  if (anchor && anchor.march) { wsSend('rotate_facing', { roomCode, unitId: unit.id, facing, arrival: true }); return; }
+  if (unit.facing === facing) return;
   if ((unit.speedRemaining || 0) <= 0) { notify('Plus de vitesse disponible.', 'info'); return; }
   wsSend('rotate_facing', { roomCode, unitId: unit.id, facing });
 }
@@ -2589,7 +2591,9 @@ window.gameBridge = {
   orientAnchor(unit, hex) {
     if (!unit || !hex) return null;
     if (window.KBSim && KBSim.active()) return KBSim.orientAnchor(unit, hex);
-    return hex.q === unit.q && hex.r === unit.r ? { q: unit.q, r: unit.r } : null;
+    if (hex.q === unit.q && hex.r === unit.r) return { q: unit.q, r: unit.r };
+    const d = unit.march && unit.march.dest;
+    return d && d[0] === hex.q && d[1] === hex.r ? { q: hex.q, r: hex.r, march: true } : null;
   },
   // the selected unit can receive a facing now (simultaneous planning, or my turn with speed left)
   canOrient(unit) {
@@ -2606,7 +2610,7 @@ window.gameBridge = {
   hexScreen(q, r) {
     return window.view3d && window.view3d.hexScreen ? window.view3d.hexScreen(q, r) : { x: 0, y: 0, visible: false };
   },
-  setUnitFacing(unit, f) { setUnitFacing(unit, f); },
+  setUnitFacing(unit, f, anchor) { setUnitFacing(unit, f, anchor); },
   setUnitStance(unit, s) { setUnitStance(unit, s); },
   setStanceAt(unit, n) { if (window.KBSim && KBSim.setStanceAt) KBSim.setStanceAt(unit, n); },
   stanceSteps(unit) { return window.KBSim && KBSim.active() && KBSim.stanceSteps ? KBSim.stanceSteps(unit) : null; },

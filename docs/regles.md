@@ -232,7 +232,6 @@ Les modifications de carte (sabotages, constructions, forêts brûlées) sont ga
 | Points de victoire pour gagner | 0 (désactivé) – 1000 | 0 |
 | Minuteur de manche (séquentiel) | 0 (aucun) ou 15 – 600 s | 0 |
 | Minuteur de planification (simultané) | 0 (aucun) ou 15 – 600 s | 90 |
-| Points de commandement (simultané) | 0 (2 + ⌈Stratégie / 3⌉) ou 1 – 50 | 0 |
 | Vision des spectateurs | complète / différée / aucune | complète |
 
 ## 13. Fin de bataille

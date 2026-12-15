@@ -54,9 +54,8 @@ for (const roundTrip of [false, true]) {
     const ps = a.last('planning_start');
     assert.equal(ps.turn, 1);
     assert.equal(ps.endsAt, ps.startsAt + 30000);
-    assert.equal(ps.commandPoints.max, 2 + Math.ceil(require('../game/data/generals').find(g => g.id === 'ou_ki').strategy / 3));
+    assert.equal(ps.commandPoints, undefined, 'plus de points de commandement');
     assert.deepEqual(gsA.planning.myOrders, {});
-    assert.equal(gsA.planning.commandPoints.max, ps.commandPoints.max);
     const aIds = gsA.myUnits.map(u => u.id);
     assert.ok(!gsB.units.some(u => aIds.includes(u.id)), 'armées hors de vue au départ');
 
@@ -69,7 +68,7 @@ for (const roundTrip of [false, true]) {
     b.clear();
     await a.send('set_orders', { orders: { [a1.id]: { type: 'move', path: step(a1, 2) }, [a2.id]: { type: 'hold', stance: 'defense_combat' } } });
     const ou = a.last('orders_update');
-    assert.equal(ou.commandPoints.used, 2);
+    assert.equal(Object.keys(ou.orders).length, 2);
     assert.equal(ou.orders[a1.id].path.length, 2);
     await a.send('set_orders', { orders: { [a1.id]: { type: 'move', path: step(a1, 9) } } });
     assert.equal(a.last('error').code, 'rejected');

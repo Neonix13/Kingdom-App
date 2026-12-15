@@ -1271,7 +1271,8 @@ class GameRoom {
   }
 
   // ---- Standing march orders: a destination beyond this turn's reach (docs/regles.md, "Marche sur plusieurs tours") ----
-  // unit.march = { route: [[q, r], ...] (steps still to walk, origin excluded), dest: [q, r] }. Hidden from other players.
+  // unit.march = { route: [[q, r], ...] (steps still to walk, origin excluded), dest: [q, r], facing?: 0-5 (taken on arrival) }.
+  // Hidden from other players.
 
   // A march route: adjacent steps on the map over passable edges (units on the way are dealt with turn by turn)
   _checkMarchRoute(unit, route) {
@@ -1332,7 +1333,9 @@ class GameRoom {
     if (res.ambush || res.path.length < pre.length) unit.march = null;
     else {
       const rest = route.slice(pre.length);
-      unit.march = rest.length ? { route: rest, dest: unit.march.dest } : null;
+      const facing = unit.march.facing;
+      unit.march = rest.length ? { route: rest, dest: unit.march.dest, ...(facing != null ? { facing } : {}) } : null;
+      if (!rest.length && facing != null) { unit.facing = facing; this._record('facing', { u: unit.id, f: facing }); }
     }
     if (unit.march && this.marchContact(playerId, unit)) unit.march = null;
     return res;
@@ -1539,11 +1542,17 @@ class GameRoom {
     return fled;
   }
 
-  rotateFacing(playerId, unitId, facing) {
+  // arrival: the facing of a standing march, taken when the unit reaches its destination
+  rotateFacing(playerId, unitId, facing, { arrival = false } = {}) {
     if (!Number.isInteger(facing) || facing < 0 || facing > 5) return { error: 'Orientation invalide.' };
     const player = this.getPlayer(playerId);
     const unit = player?.units.find(u => u.id === unitId);
     if (!unit || unit.q === null) return { error: 'Unité introuvable.' };
+    if (arrival) {
+      if (!unit.march) return { error: 'Pas de marche en cours.' };
+      unit.march.facing = facing;
+      return { ok: true };
+    }
     unit.facing = facing; // turning is free: it costs no speed
     this._record('facing', { u: unit.id, f: facing });
     return { ok: true };

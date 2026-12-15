@@ -15,7 +15,7 @@ Il n'y a ni initiative ni manches : un tour = une planification + une résolutio
 
 ## Ordres
 
-- **Points de commandement** : nombre d'unités pouvant recevoir un ordre par tour = `2 + ⌈Stratégie du général / 3⌉`, ou un nombre fixe réglé par l'hôte (1 – 50). Exemples : Gai Mou (10), Mou Bu (11), Ren Pa (12) : 6 ; Ou Ki, Shi Ba Shou (13), Ou Sen, Kan Ki, Kei Sha, Go Kei (15) : 7 ; Ri Boku (16), Go Hou Mei (17) : 8. Chaque unité qui a un ordre coûte 1 point. Une unité **sans ordre tient** sa position et réagit selon sa posture : « Tenir » seul ne coûte rien, mais « Tenir » avec un changement de posture, d'orientation ou une capacité coûte 1 point.
+- **Ordres** : le général peut donner un ordre à toutes ses troupes chaque tour (pas de limite). Une unité **sans ordre tient** sa position et réagit selon sa posture.
 - Un ordre principal par unité :
 
 | Ordre | Effet |
@@ -28,7 +28,7 @@ Il n'y a ni initiative ni manches : un tour = une planification + une résolutio
 
 - Options combinables, prises sur le budget de vitesse : **changer de posture** (−1 vitesse, appliqué au tick 0, ou **sur une étape du trajet** : `stanceAt: n` = après le n-ième pas, payé au départ, pris en fin de tour si l'unité est arrêtée avant ; ou **plusieurs changements le long du trajet** : `stanceSteps: [{ at, stance }]`, chacun −1 vitesse, payé dans le tour où il a lieu, les changements d'une marche situés aux tours suivants sont reportés avec elle — Ctrl+clic sur une case du trajet ordonné (ou Ctrl+clic sur une destination : déplacement et arrivée choisie) sélectionne cette étape, encadrée sur la carte, puis les touches 1 à 6 y posent la posture ; Ctrl+clic à nouveau ou Échap la libère ; les généraux n'ont pas de posture) ; **orientation finale** (gratuite, appliquée à la fin si l'unité n'a pas frappé ; clic gauche maintenu sur l'unité ou sur la fin de son trajet, puis glisser) ; **capacité du général** (au tick 0) ; **capacité d'unité** au tick 0, avant les déplacements, pour son coût en vitesse : sabotage de l'espion, construction des bâtisseurs, disparition de l'assassin (voir `docs/regles.md` §10 bis). Le modificateur de vitesse de la nouvelle posture ne compte qu'à partir du tour suivant (la vitesse est calculée au début de la planification).
 - **Pas minimum** : une unité qui n'a rien dépensé (ni posture, ni pas) peut toujours faire un pas, même trop cher pour sa vitesse (voir [regles.md](regles.md) §3).
-- **Marche sur plusieurs tours** : un ordre Déplacer peut viser une case hors de portée (`{ type: 'move', path, march: true }`, route complète jusqu'à 200 cases). Le serveur garde la partie que le budget du tour paie (`path`) et le reste (`marchRest`). Après la résolution, si l'unité est bien arrivée au bout de la partie du tour et n'est pas au contact d'un ennemi visible, la marche continue : à chaque nouvelle planification, l'ordre Déplacer suivant est **prérempli** (il coûte 1 point de commandement comme tout ordre ; s'il n'en reste plus, la marche attend le tour suivant). Le joueur peut le modifier ; s'il le retire ou le remplace par un autre ordre, la marche s'arrête à la fin de la résolution. Le bouton STOP MARCHE arrête la marche sans toucher à l'ordre du tour.
+- **Marche sur plusieurs tours** : un ordre Déplacer peut viser une case hors de portée (`{ type: 'move', path, march: true }`, route complète jusqu'à 200 cases). Le serveur garde la partie que le budget du tour paie (`path`) et le reste (`marchRest`). Après la résolution, si l'unité est bien arrivée au bout de la partie du tour et n'est pas au contact d'un ennemi visible, la marche continue : à chaque nouvelle planification, l'ordre Déplacer suivant est **prérempli**. Le joueur peut le modifier ; s'il le retire ou le remplace par un autre ordre, la marche s'arrête à la fin de la résolution. Le bouton STOP MARCHE arrête la marche sans toucher à l'ordre du tour.
 - Le serveur ne vérifie les chemins que sur leur coût. Une unité invisible sur le trajet devient une embuscade à la résolution, jamais une erreur de planification. La cible d'une attaque doit être visible au moment de l'ordre et ne pas être alliée.
 
 ## Résolution
@@ -113,7 +113,6 @@ Chaque résolution tire une **graine** (`crypto.randomInt`, notée dans le journ
 |---|---|---|
 | Mode | séquentiel / simultané | séquentiel |
 | Minuteur de planification | 0 (aucun) ou 15 – 600 s | 90 s |
-| Points de commandement | 0 (formule) ou 1 – 50 | 0 |
 
 Les autres réglages (tours par demi-journée, tours max, points de victoire, vision des spectateurs, mode par équipe) s'appliquent tels quels. Le minuteur de manche du mode classique est sans effet.
 

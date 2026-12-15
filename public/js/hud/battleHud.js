@@ -849,12 +849,11 @@ export function mountBattleHud(bridge, view) {
     const pb = bridge.playback;
     const orders = bridge.plannedOrders || [];
     const mine = st.myUnits || [];
-    const cp = pl.commandPoints || { used: 0, max: 0 };
+    const able = mine.filter((u) => u.q != null && !u.isFleeing).length;
     const sel = bridge.selectedUnit;
     const fold = `<button class="fold" data-fold title="${cmdFolded ? 'Déplier le panneau' : 'Replier le panneau'}" aria-label="${cmdFolded ? 'Déplier' : 'Replier'}">${cmdFolded ? '»' : '«'}</button>`;
     const head = pb ? `<div class="hd"><span class="t">RÉSOLUTION</span><span class="c">${Math.min(pb.tick + 1, pb.ticks)}<small> / ${pb.ticks}</small></span>${fold}</div>`
-      : `<div class="hd"><span class="t">${pl.committed ? 'ORDRES ENVOYÉS' : 'COMMANDEMENT'}</span><span class="c">${cp.used}<small> / ${cp.max}</small></span>${fold}</div>`;
-    const pips = !pb && cp.max > 0 && cp.max <= 16 ? `<div class="pips">${Array.from({ length: cp.max }, (_, i) => `<i class="${i < cp.used ? 'u' : ''}"></i>`).join('')}</div>` : '';
+      : `<div class="hd"><span class="t">${pl.committed ? 'ORDRES ENVOYÉS' : 'COMMANDEMENT'}</span><span class="c">${pl.orderCount || 0}<small> / ${able}</small></span>${fold}</div>`;
     const names = G('stanceNames') || {};
     const rows = mine.map((u, i) => {
       const o = pb ? null : orders.find((x) => String(x.unitId) === String(u.id));
@@ -872,7 +871,7 @@ export function mountBattleHud(bridge, view) {
     const foot = pb ? '<div class="foot">Les ordres de tous les généraux s\'exécutent case par case.</div>' : '';
     const players = (st.players || []).filter((p) => !p.isEliminated);
     const who = pb ? '' : `<div class="who">${players.map((p) => { const ok = (pl.committedIds || []).includes(p.id); return `<span class="${ok ? 'ok' : ''}" style="${ok ? '' : `color:${esc(p.color)}`}" title="${esc(p.name)}">${ok ? 'PRÊT' : 'RÉFLÉCHIT'} · ${esc(p.name)}</span>`; }).join('')}</div>`;
-    const html = head + pips + `<div class="list">${rows}</div>` + foot + who;
+    const html = head + `<div class="list">${rows}</div>` + foot + who;
     if (el.orders._html !== html) { el.orders._html = html; el.orders.innerHTML = html; }
   }
   el.orders.addEventListener('click', (e) => {

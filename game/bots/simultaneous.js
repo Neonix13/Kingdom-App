@@ -4,7 +4,7 @@
 // with the expected exchange (angle of attack, charge, the defender's automatic answer); strikes are then assigned
 // greedily so that units gang up on the same targets. Units that do not strike hold in a sensible stance facing the
 // threat, broken units fall back, shooters keep behind the line, the general stays behind his troops.
-// The tactical depth scales with profile.tactics (0..1); command points cap the number of orders.
+// The tactical depth scales with profile.tactics (0..1).
 const GENERALS = require('../data/generals');
 const rules = require('../rules');
 
@@ -79,7 +79,6 @@ function exchange(world, profile, u, e, q, r, run) {
 function planOrders(room, playerId, profile) {
   const world = buildWorld(room, playerId);
   if (!world.player || world.player.isEliminated) return {};
-  const max = room.turns.commandPoints ? room.turns.commandPoints(room, playerId) : 99;
   const tactics = profile.tactics || 0;
   const objectives = Strat.assignments(world, profile);
   const ability = B.abilityStep(world, profile);
@@ -369,9 +368,7 @@ function planOrders(room, playerId, profile) {
   cands.sort((a, b) => b.prio - a.prio);
   const out = {};
   const check = room.turns.validateOrder;
-  let n = 0;
   for (const c of cands) {
-    if (n >= max) break;
     let order = c.order;
     if (check) {
       let res = check(room, playerId, room.findUnit(c.unitId), order);
@@ -384,7 +381,6 @@ function planOrders(room, playerId, profile) {
       if (res.error || !res.order) continue;
     }
     out[c.unitId] = order;
-    n++;
   }
   return out;
 }

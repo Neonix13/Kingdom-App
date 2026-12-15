@@ -145,13 +145,11 @@
       turnTimer: { min: 0, max: 600, default: 0 },         // seconds, 0 = off (else >= 15)
       spectatorVision: { values: ['full', 'delayed', 'off'], default: 'full' },
       planningTimer: { min: 0, max: 600, default: 90 },    // simultaneous mode: seconds, 0 = off (else >= 15)
-      commandPoints: { min: 0, max: 50, default: 0 },      // simultaneous mode: 0 = formula below, else fixed
       teamMode: { default: false },                        // players under the same flag (nation) are allies
       attackerBonus: { min: 0, max: 100000, default: 0 },  // maps with sides (siege): extra gold for the attackers
     },
     // Simultaneous mode (game/turns/simultaneous.js, game/rules/resolve.js)
     simultaneous: {
-      commandPoints: { base: 2, strategyDivisor: 3 },   // units that may receive an order per turn = 2 + ceil(Strategy / 3)
       maxTicks: 40,
       stanceCost: 1, facingCost: 0,                     // taken from the speed budget, as in sequential mode (turning is free)
       // Defender reaction in place of the defense prompt (rien | counter | absorb); generals: counter
@@ -480,7 +478,6 @@
       turnTimer: s.turnTimer.default,
       spectatorVision: s.spectatorVision.default,
       planningTimer: s.planningTimer.default,
-      commandPoints: s.commandPoints.default,
       teamMode: s.teamMode.default,
       attackerBonus: s.attackerBonus.default,
     };
@@ -501,7 +498,7 @@
     };
     const bad = intField('turnsPerHalfDay') || intField('maxTurns') || intField('victoryPoints')
       || intField('turnTimer', (v) => v === 0 || v >= 15)
-      || intField('planningTimer', (v) => v === 0 || v >= 15) || intField('commandPoints') || intField('attackerBonus');
+      || intField('planningTimer', (v) => v === 0 || v >= 15) || intField('attackerBonus');
     if (bad) return { settings: current, error: bad };
     if ('teamMode' in patch) {
       if (typeof patch.teamMode !== 'boolean') return { settings: current, error: 'teamMode' };
