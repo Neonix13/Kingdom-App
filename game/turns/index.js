@@ -8,8 +8,8 @@ const simultaneous = require('./simultaneous');
 const CONTROLLERS = { sequential, simultaneous };
 
 const MODES = [
-  { id: 'sequential', name: 'Séquentiel (initiative)', available: true },
   { id: 'simultaneous', name: 'Simultané (ordres secrets)', available: true },
+  { id: 'sequential', name: 'Tour par tour (initiative)', available: true },
 ];
 
 function getTurnController(mode) {

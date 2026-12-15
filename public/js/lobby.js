@@ -577,10 +577,10 @@ function renderGameSettings(data, host) {
   if (box) box.classList.toggle('readonly', !host);
 }
 
-const MODE_SHORT = { sequential: 'Classique', simultaneous: 'Simultané' };
+const MODE_SHORT = { simultaneous: 'Simultané', sequential: 'Tour par tour' };
 const MODE_HINTS = {
-  sequential: "Chacun joue à son tour, dans l'ordre d'initiative tiré à chaque manche.",
   simultaneous: 'Tous les joueurs donnent leurs ordres en secret, puis ils sont résolus en même temps.',
+  sequential: "Mode particulier : chacun joue à son tour, dans l'ordre d'initiative tiré à chaque manche.",
 };
 
 function renderModeSeg(modes, current, host) {
@@ -1103,11 +1103,11 @@ function renderSettings(data) {
   if (document.activeElement !== budgetInput) budgetInput.value = data.budget;
   budgetInput.disabled = !host;
   const modeSel = document.getElementById('mode-select');
-  const modes = modesList.length ? modesList : [{ id: 'sequential', name: 'Séquentiel (initiative)', available: true }];
+  const modes = modesList.length ? modesList : [{ id: 'simultaneous', name: 'Simultané (ordres secrets)', available: true }];
   modeSel.innerHTML = modes.map(m => `<option value="${escapeHtml(m.id)}"${m.available ? '' : ' disabled'}>${escapeHtml(m.name)}</option>`).join('');
-  modeSel.value = data.mode || 'sequential';
+  modeSel.value = data.mode || 'simultaneous';
   modeSel.disabled = !host;
-  renderModeSeg(modes, data.mode || 'sequential', host);
+  renderModeSeg(modes, data.mode || 'simultaneous', host);
   renderGameSettings(data, host);
   const team = document.getElementById('set-teamMode');
   if (team) { team.checked = !!(data.settings && data.settings.teamMode); team.disabled = !host; }
