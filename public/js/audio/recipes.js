@@ -1,4 +1,5 @@
 import { mtof, smoothstep, removeDC } from './dsp.js';
+import { CRIES } from './voice.js';
 
 function gustCurve(k, dur, n = 200, slow = [0.03, 0.12]) {
   const fr = [k.r(slow[0], slow[1]), k.r(slow[0], slow[1]), k.r(slow[1], slow[1] * 2.5)];
@@ -335,6 +336,7 @@ export const SFX = {
       k.bell(0.13, mtof(86), 0.9, 1.5);
     },
   },
+  ...CRIES,
 };
 
 export const AMB = {

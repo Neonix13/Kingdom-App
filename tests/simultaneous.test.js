@@ -392,3 +392,24 @@ test('simultané : posture sur une étape du trajet — payée au départ, prise
   assert.deepEqual(at(A[0]), [5, 4]);
   assert.equal(A[0].stance, 'defense_combat');
 });
+
+test('simultané : un sabotage ne trahit pas la case de l\'espion, et n\'est annoncé qu\'une fois (pendant la lecture)', () => {
+  const { segmentEdgeKey } = require('../game/HexUtils');
+  const { room, A, B, T } = setup({ p0: [{ typeId: 'espion', count: 1 }] });
+  const spy = A[0];
+  put(room, spy, 4, 4); put(room, B[0], 6, 4);
+  room.mapEdits = { seg: { [segmentEdgeKey(4, 4, 5, 4)]: 'bridge' }, ter: {} };
+  room._applyMapEdits();
+  room.drainEvents();
+  order(room, 'p0', { [spy.id]: { type: 'hold', unitAbility: { kind: 'sabotage', q: 5, r: 4 } } });
+  const res = T.resolve(room, 3);
+  assert.equal(room.segmentData[segmentEdgeKey(4, 4, 5, 4)], 'river');
+  assert.ok(!room.drainEvents().some((e) => e.event === 'map_edit'), 'pas d\'annonce immédiate en plus de la lecture');
+  const seenB = events(res, 'p1').filter((e) => e.k === 'map_edit');
+  assert.equal(seenB.length, 1);
+  assert.equal(seenB[0].q1, undefined, 'case de l\'espion absente');
+  assert.equal(seenB[0].r1, undefined);
+  assert.equal(seenB[0].u, undefined);
+  const mine = events(res, 'p0').find((e) => e.k === 'map_edit');
+  assert.deepEqual([mine.q1, mine.r1], [4, 4], 'le propriétaire garde le détail');
+});

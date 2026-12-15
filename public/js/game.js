@@ -3,6 +3,7 @@
 // Réseau : session + reconnexion gérées par KBNet (public/js/net.js)
 function wsSend(action, data) {
   KBNet.send(action, data);
+  if (window.kbOrderCry) window.kbOrderCry(action, data);
 }
 
 // Carte de la salle (registre /api/maps/<mapId>) : cases = clés de height, terrain plaine par défaut
@@ -43,6 +44,16 @@ function hexNode(unit, hex, alt = false) {
   return (alt ? !up : up) ? top : base;
 }
 window.gateInfo = () => gateInfo;
+
+// Announcement of a map change (classic turn: map_edit event; simultaneous: map_edit event of the playback)
+function notifyMapEdit(data) {
+  const SEG = { bridge: 'un pont', passerelle: 'une passerelle', barriere: 'une barrière', chevaux_de_frise: 'des chevaux de frise', echelle: 'une échelle', river: 'la rivière', cliff: 'la falaise', cascade: 'la cascade' };
+  let text;
+  if (data.kind === 'sabotage') text = `Sabotage : ${SEG[data.from] || 'une infrastructure'} détruit${data.from === 'barriere' || data.from === 'passerelle' || data.from === 'echelle' ? 'e' : ''}.`;
+  else if (data.kind === 'bruler') text = 'Une forêt part en fumée.';
+  else text = `Construction : ${SEG[data.to] || data.to}.`;
+  notify(text, 'info');
+}
 
 // Map changes made during the battle (espions, bâtisseurs): game_state.mapEdits over the map document
 function applyMapEdits() {
@@ -611,8 +622,8 @@ function setUnitStance(unit, stanceId) {
 }
 
 // ---- GAME LOGIC ----
-// Trace mode: selecting a unit shows no path under the cursor; a first plain click on an empty hex turns the trace on
-// (the path follows the cursor), the next one gives the destination and turns it off, the unit staying selected
+// Trace mode: selecting a unit turns the trace on (the path follows the cursor); a plain click on an empty hex gives the
+// destination and turns it off, the unit staying selected; the next plain click turns it on again
 let traceFor = null;
 function traceActive() { return !!(selectedUnit && traceFor != null && traceFor === selectedUnit.id); }
 window.kbTraceActive = traceActive;
@@ -788,7 +799,7 @@ function handleDeployClick(hex) {
 }
 
 function selectUnit(unit) {
-  traceFor = null; // a (re)selected unit starts without trace
+  traceFor = unit ? unit.id : null; // a (re)selected unit starts tracing
   if (window.KBSim && KBSim.active()) { KBSim.select(unit); return; }
   if (!unit || route.unitId !== unit.id) { route.unitId = null; route.waypoints = []; }
   pendingMarch = null;
@@ -2394,15 +2405,7 @@ function wsDispatch(event, data) {
     case 'initiative_rolled':
       showInitiativeModal(data.rolls, data.turnOrder, data.turn);
       break;
-    case 'map_edit': {
-      const SEG = { bridge: 'un pont', passerelle: 'une passerelle', barriere: 'une barrière', chevaux_de_frise: 'des chevaux de frise', echelle: 'une échelle', river: 'la rivière', cliff: 'la falaise', cascade: 'la cascade' };
-      let text;
-      if (data.kind === 'sabotage') text = `Sabotage : ${SEG[data.from] || 'une infrastructure'} détruit${data.from === 'barriere' || data.from === 'passerelle' || data.from === 'echelle' ? 'e' : ''}.`;
-      else if (data.kind === 'bruler') text = 'Une forêt part en fumée.';
-      else text = `Construction : ${SEG[data.to] || data.to}.`;
-      notify(text, 'info');
-      break;
-    }
+    case 'map_edit': notifyMapEdit(data); break;
     case 'combat_result': {
       const log = data.combatLog || data;
       addCombatLog(log);

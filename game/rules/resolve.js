@@ -212,8 +212,9 @@ function run(room, ordersByPlayer, seed) {
         if (res.ok) {
           c.budget = u.speedRemaining;
           if (ua.kind !== 'vanish') {
-            const ev = { k: 'map_edit', kind: res.kind, target: res.target, q1: res.q1, r1: res.r1, q: res.q, r: res.r, from: res.from, to: res.to };
-            for (const id of recipients) send(id, id === c.owner || id === ALL ? { ...ev, u: u.id } : ev);
+            // the others learn what changed, never the hex the unit stands on
+            const ev = { k: 'map_edit', kind: res.kind, target: res.target, q: res.q, r: res.r, from: res.from, to: res.to };
+            for (const id of recipients) send(id, id === c.owner || id === ALL ? { ...ev, q1: res.q1, r1: res.r1, u: u.id } : ev);
           } else {
             for (const id of recipients) if (id === c.owner || id === ALL) send(id, { k: 'vanish', u: u.id });
           }
@@ -664,8 +665,11 @@ function run(room, ordersByPlayer, seed) {
   const full = out[ALL];
   delete out[ALL];
   const P = S.playback;
-  const durationMs = Math.max(P.minMs, full.ticks.reduce((s, tk) => s + P.tickMs + (tk.events.some(e => e.k === 'combat') ? P.combatMs : 0), 0));
-  return { seed, full, views: out, combats, durationMs };
+  const dur = (ticks) => Math.max(P.minMs, ticks.reduce((s, tk) => s + P.tickMs + (tk.events.some(e => e.k === 'combat') ? P.combatMs : 0), 0));
+  const durationMs = dur(full.ticks);
+  // each player's playback lasts as long as what it sees (hidden combats or marches must not lengthen it)
+  const viewDurationMs = Object.fromEntries(Object.entries(out).map(([id, v]) => [id, dur(v.ticks)]));
+  return { seed, full, views: out, combats, durationMs, viewDurationMs };
 }
 
 module.exports = { resolveTurn, mulberry32 };

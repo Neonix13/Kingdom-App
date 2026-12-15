@@ -567,6 +567,52 @@ export function makeGrassTuftGeometry(seed = 5, blades = 7, spread = 0.05) {
 }
 
 // Grass: thin blades glow a little against the sun, and big soft patches of drier / lusher colour break any repetition
+// Clump of reeds for river and stream banks: tall narrow blades leaning out, a few cattail stalks with their brown head
+export function makeReedGeometry(seed = 3, blades = 14) {
+  const rng = makeRng(seed);
+  const pos = [], nor = [], col = [];
+  const base = lin(0x3a4a1c), tip = lin(0x8fa04a), dry = lin(0xc2b06a), head = lin(0x5a3a1e);
+  const tri = (v, cs, n) => { for (let i = 0; i < 3; i++) { pos.push(...v[i]); nor.push(...n); col.push(cs[i].r, cs[i].g, cs[i].b); } };
+  for (let b = 0; b < blades; b++) {
+    const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * 0.06;
+    const bx = Math.cos(a) * r, bz = Math.sin(a) * r;
+    const h = 0.16 + rng() * 0.16;
+    const w = 0.006 + rng() * 0.004;
+    const la = a + (rng() - 0.5) * 0.8, lean = h * (0.12 + rng() * 0.3);
+    const ox = Math.cos(la) * lean, oz = Math.sin(la) * lean;
+    const fa = a + Math.PI / 2 + (rng() - 0.5) * 0.6, px = Math.cos(fa) * w, pz = Math.sin(fa) * w;
+    const tc = (rng() < 0.2 ? dry : tip).clone().multiplyScalar(0.85 + rng() * 0.25);
+    const mid = [bx + ox * 0.35, h * 0.6, bz + oz * 0.35];
+    const v0 = [bx - px, 0, bz - pz], v1 = [bx + px, 0, bz + pz];
+    const v2 = [mid[0] - px * 0.7, mid[1], mid[2] - pz * 0.7], v3 = [mid[0] + px * 0.7, mid[1], mid[2] + pz * 0.7], v4 = [bx + ox, h, bz + oz];
+    const cm = base.clone().lerp(tc, 0.6), n = [ox * 1.5, 1, oz * 1.5];
+    tri([v0, v1, v3], [base, base, cm], n); tri([v0, v3, v2], [base, cm, cm], n); tri([v2, v3, v4], [cm, cm, tc], n);
+  }
+  for (let c = 0; c < 3; c++) {
+    if (rng() < 0.35) continue;
+    const a = rng() * Math.PI * 2, r = rng() * 0.04, bx = Math.cos(a) * r, bz = Math.sin(a) * r;
+    const h = 0.26 + rng() * 0.1, w = 0.004, hw = 0.011;
+    const sc = base.clone().lerp(tip, 0.5);
+    tri([[bx - w, 0, bz], [bx + w, 0, bz], [bx, h, bz]], [base, base, sc], [0, 1, 1]);
+    tri([[bx, 0, bz - w], [bx, 0, bz + w], [bx, h, bz]], [base, base, sc], [1, 1, 0]);
+    const y0 = h - 0.08, y1 = h - 0.02;
+    const q = [[bx - hw, 0, bz - hw], [bx + hw, 0, bz - hw], [bx + hw, 0, bz + hw], [bx - hw, 0, bz + hw]];
+    for (let i = 0; i < 4; i++) {
+      const p = q[i], o = q[(i + 1) % 4], n = [(p[0] + o[0]) / 2 - bx, 0.2, (p[2] + o[2]) / 2 - bz];
+      tri([[p[0], y0, p[2]], [o[0], y0, o[2]], [o[0], y1, o[2]]], [head, head, head], n);
+      tri([[p[0], y0, p[2]], [o[0], y1, o[2]], [p[0], y1, p[2]]], [head, head, head], n);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const nn = g.attributes.normal, tmp = new THREE.Vector3();
+  for (let i = 0; i < nn.count; i++) { tmp.fromBufferAttribute(nn, i).normalize(); nn.setXYZ(i, tmp.x, tmp.y, tmp.z); }
+  g.computeBoundingSphere();
+  return g;
+}
+
 export function grassPatch(shader) {
   translucency(shader, 0.28, 0.5);
   shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>

@@ -25,6 +25,7 @@ audio.play('attack_clash', { pan: -0.4, distance: 0.3, volume: 1 });
 
 - `pan` : -1 (gauche) .. 1 (droite) ; `distance` : 0 (proche) .. 1 (lointain) → atténuation + passe-bas + plus de réverbération ; `volume` : multiplicateur.
 - Sons : `ui_click`, `ui_hover` (très doux, limité à 1 / 60 ms), `select_unit`, `deploy_place`, `hit_impact`, `unit_death`, `unit_rout`, `attack_clash`, `arrow_volley`, `general_duel`, `horn_turn_start`, `drum_roll_initiative`, `gong`, `victory_fanfare`, `defeat`, `ping`, `notification`.
+- Cris des unités (`voice.js`, voix synthétisées par formants, troupe = plusieurs voix décalées) : `cry_move`, `cry_attack`, `cry_stance`, `cry_turn`, `cry_work`, `cry_motivate`, `cry_ability`, `cry_army`, et le général seul `cry_move_gen`, `cry_attack_gen`, `cry_stance_gen`, `cry_turn_gen`, `cry_work_gen`. En jeu, `wsSend` (game.js) appelle `window.kbOrderCry` (gameAudio.js) : `orderCries.js` choisit le cri selon l'ordre envoyé (en simultané : selon ce qui change dans l'ordre), `rateFor` rend la voix plus grave pour les unités lourdes, plus aiguë pour les légères. Seulement les ordres du joueur, en bataille ; disparaître (assassin) ne crie pas.
 - Chaque son a 1 à 4 variantes et un léger désaccord aléatoire (anti-répétition). Polyphonie limitée par son et globalement (la plus ancienne voix est coupée en fondu).
 
 ### Boucles de déplacement

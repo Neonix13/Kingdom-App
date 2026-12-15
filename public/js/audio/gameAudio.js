@@ -1,4 +1,5 @@
 import { createAudio } from './index.js';
+import { cryFor, rateFor } from './orderCries.js';
 
 const CSS = `
 #snd-popup { position:absolute; top:52px; left:64px; z-index:60; width:220px; padding:10px 12px; display:none;
@@ -137,6 +138,22 @@ export function attachGameAudio(bridge) {
     }
   }
   (window.gameEventHooks = window.gameEventHooks || []).push(onEvent);
+
+  // the unit answers each order the player sends (game.js wsSend), one cry per action
+  const sentOrders = new Map();
+  let sentTurn = null;
+  window.kbOrderCry = (action, data) => {
+    const st = bridge.state;
+    if (!st || st.phase !== 'battle' || !data) return;
+    if (action === 'set_orders' && data.turn !== sentTurn) { sentTurn = data.turn; sentOrders.clear(); }
+    const unitById = (id) => (st.units || []).find((x) => String(x.id) === String(id));
+    const cry = cryFor(action, data, { unitById, prevOrder: (id) => sentOrders.get(String(id)) || null });
+    if (action === 'set_orders') for (const [id, o] of Object.entries(data.orders || {})) sentOrders.set(String(id), o);
+    if (!cry) return;
+    const u = cry.unitId != null ? unitById(cry.unitId) : (st.units || []).find((x) => x.isMine && x.isGeneral);
+    const sp = cry.name === 'cry_army' || !u ? {} : spatial(u.q, u.r);
+    audio.play(cry.name, { ...sp, rate: rateFor(u) });
+  };
 
   // Ambience follows the 3D camera; calm countryside mix in 2D
   setInterval(() => {

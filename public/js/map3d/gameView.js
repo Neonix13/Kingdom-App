@@ -18,13 +18,13 @@ const PLATE_CSS = `
    flag flashes red. Values in the tooltips. Sizes in --cw / --ch (smaller from far away), map mode: cloth only */
 /* banner -> Strategy token morph: --m (0 banner, 1 token) and --mi = 1 - --m on #view3d-plates; the cloth turns into the square
    token while the pole, crossbar, ties, gauges and stance fade (--mf) and fold away. --dd: the details shown (0 from far) */
-.u3-plate { --dd:var(--det, 1); position:absolute; left:0; top:0; pointer-events:auto; cursor:pointer; will-change:transform; padding:0 calc(4px * var(--mi, 1));
+.u3-plate { --dd:var(--det, 1); --mo:var(--mos, 1); position:absolute; left:0; top:0; pointer-events:auto; cursor:pointer; will-change:transform; padding:0 calc(4px * var(--mi, 1));
   font:900 10px 'Zen Kaku Gothic New','Segoe UI',system-ui,sans-serif; color:#fff; }
 /* size follows the camera distance continuously (--sc on #view3d-plates), details fade out with it (--det) */
 .u3-ban { --cw:38px; --ch:58px; --tw:26px; position:relative;
   width:calc((var(--cw) + 6px) * var(--mi, 1) + var(--tw) * var(--m, 0)); height:calc((var(--ch) + 23px) * var(--mi, 1) + var(--tw) * var(--m, 0));
   transform-origin:calc(1.5px * var(--mi, 1) + 50% * var(--m, 0)) calc(100% - 50% * var(--m, 0)); transform:scale(var(--sc, 1)); transition:transform .15s; }
-.u3-plate.hov, .u3-plate.sel { --dd:1; }
+.u3-plate.hov, .u3-plate.sel { --dd:1; --mo:1; }
 .u3-plate.hov .u3-ban, .u3-plate.sel .u3-ban { transform:scale(max(1, calc(var(--sc, 1) * var(--hs, 1.18)))); }
 .u3-plate .st, .u3-plate .u3-tags { opacity:calc(var(--dd) * var(--mf, 1)); transition:opacity .2s; }
 .u3-pole, .u3-cap, .u3-bar-x, .u3-ties, .u3-gauges { opacity:var(--mf, 1); }
@@ -54,7 +54,7 @@ const PLATE_CSS = `
 .u3-plate.fleeing .u3-flash { animation:u3-redflash .8s steps(2) infinite; }
 @keyframes u3-redflash { 0% { opacity:0; } 50% { opacity:.85; } }
 /* main column: tags, pictogram, stance */
-.u3-main { position:absolute; left:calc(3px * var(--mi, 1)); right:calc((9px + 5px * var(--dd)) * var(--mi, 1)); top:calc(5px * var(--mi, 1) + 4.5px * var(--m, 0));
+.u3-main { position:absolute; left:calc(3px * var(--mi, 1)); right:calc((9px + 5px * var(--mo)) * var(--mi, 1)); top:calc(5px * var(--mi, 1) + 4.5px * var(--m, 0));
   z-index:2; display:flex; flex-direction:column; align-items:center; gap:calc(3px * var(--mi, 1)); }
 .u3-cloth .k { display:flex; color:#fff; font:400 17px 'Yuji Boku','Zen Old Mincho',serif; line-height:1; filter:drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
 .u3-cloth .k svg { width:16px; height:16px; }
@@ -70,15 +70,15 @@ const PLATE_CSS = `
   clip-path:polygon(50% 0, 62% 14%, 82% 6%, 84% 28%, 100% 40%, 86% 56%, 96% 78%, 72% 80%, 62% 100%, 46% 86%, 26% 98%, 22% 76%, 2% 70%, 14% 50%, 0 30%, 22% 22%, 26% 2%); }
 .u3-plate .st.torn::after { content:''; position:absolute; left:3px; right:3px; top:50%; height:1px; background:rgba(255,255,255,.5); transform:rotate(-35deg); }
 /* gauges: a strip sewn along the right edge of the cloth (seam on its left), vitality wide, morale narrow */
-/* from far away the morale gauge folds away (--dd): the strip narrows to the vitality alone instead of showing an empty track */
-.u3-gauges { position:absolute; right:3px; top:3px; bottom:4px; z-index:2; width:calc(6px + 5px * var(--dd)); box-sizing:content-box; display:flex; gap:calc(1px * var(--dd)); padding:1px;
+/* from far away the morale gauge is taken off at once (--mo, never half faded): the strip narrows to the vitality alone */
+.u3-gauges { position:absolute; right:3px; top:3px; bottom:4px; z-index:2; width:calc(6px + 5px * var(--mo)); box-sizing:content-box; display:flex; gap:calc(1px * var(--mo)); padding:1px;
   background:#0f0e0d; box-shadow:0 0 0 1px #fff, 0 0 0 2px #000; }
 .u3-vbar { position:relative; flex:none; width:4px; height:100%; background:#2a2725; overflow:hidden; }
 .u3-vbar > i { position:absolute; left:0; right:0; bottom:0; transition:height .3s; }
 .u3-vbar.hp > i { background:linear-gradient(90deg, #ffffff, #d8d0c2); }
 .u3-vbar.hp.low > i { background:linear-gradient(90deg, #ff6a55, #b8261c); }
 .u3-vbar.hp::after { content:''; position:absolute; inset:0; background:repeating-linear-gradient(0deg, transparent 0 calc(25% - 1px), rgba(0,0,0,.7) calc(25% - 1px) 25%); }
-.u3-vbar.mo { width:calc(4px * var(--dd)); opacity:var(--dd); box-shadow:-1px 0 0 #000; }
+.u3-vbar.mo { width:calc(4px * var(--mo)); opacity:var(--mo); box-shadow:-1px 0 0 #000; }
 .u3-plate.general .u3-gauges { width:6px; gap:0; } .u3-plate.general .u3-main { right:calc(9px * var(--mi, 1)); }
 .u3-vbar.mo > i { background:linear-gradient(90deg, #8fd0ff, #2f86e6); box-shadow:0 0 3px rgba(80,170,255,.9); }
 .u3-vbar.mo.neg > i { top:0; bottom:auto; background:repeating-linear-gradient(135deg, #ff5a45 0 2px, #8a1a12 2px 4px); }
@@ -278,8 +278,10 @@ export async function mountGameView(bridge, { container }) {
   let lastMove = null;
   let lastPointer = null, routeSig = '';
   canvas.addEventListener('pointermove', (e) => { lastMove = e; lastPointer = e; });
-  canvas.addEventListener('pointerleave', () => { lastMove = null; hovered = null; bridge.hover(null); world.layers.setHover(null); preview.clear(); ui.showAttackTip(null); });
+  canvas.addEventListener('pointerleave', () => { lastMove = null; hovered = null; if (tracePreviewFor != null) { tracePreviewFor = null; dirty = true; } bridge.hover(null); world.layers.setHover(null); preview.clear(); ui.showAttackTip(null); });
   let hovered = null;
+  // unit whose new path is being drawn under the cursor: its current order is hidden meanwhile (shown again elsewhere)
+  let tracePreviewFor = null, rehover = false;
 
   // --- Unit plates (HTML overlays following the formations) ---
   const plateEls = new Map();
@@ -508,7 +510,7 @@ export async function mountGameView(bridge, { container }) {
       return { ...o, path: x.path };
     });
     // tracing a new path for the selected unit: its current order is hidden (one trail at a time)
-    const tracingSel = !!(sel && window.kbTraceActive && window.kbTraceActive());
+    const tracingSel = !!(sel && window.kbTraceActive && window.kbTraceActive() && String(tracePreviewFor) === String(sel.id));
     const shownOrders = (bridge.plannedOrders || []).filter((o) => !(tracingSel && String(o.unitId) === String(sel.id)));
     if (bridge.simultaneous && !bridge.playback) ordersLayer.show(withFacing(shownOrders), bridge.getPlayerColor(bridge.myId), (id) => { const u = shownUnits.find((x) => x.id === id); return u ? anchorOf(u).clone().setY(anchorOf(u).y - 0.3) : null; }, sel ? sel.id : null);
     else ordersLayer.clear();
@@ -627,7 +629,7 @@ export async function mountGameView(bridge, { container }) {
 
   function frame(dt = 0.016) {
     if (!view.active) return;
-    if (dirty) syncNow();
+    if (dirty) { syncNow(); if (rehover) { rehover = false; lastMove = lastMove || lastPointer; } }
     {
       const rp = bridge.rangePreview;
       const sig = rp ? `${rp.kind}|${rp.center.q},${rp.center.r}|${rp.keys.size}` : '';
@@ -667,6 +669,8 @@ export async function mountGameView(bridge, { container }) {
         } else if (approach && approach.path.length > 1) preview.showPath(approach.path);
         else if (march && tracing) preview.showPath(march.path, { turnEnds: march.turnEnds });
         else preview.showPath(null);
+        const previewFor = sel && tracing && (movable || march) ? sel.id : null;
+        if (previewFor !== tracePreviewFor) { tracePreviewFor = previewFor; dirty = true; rehover = true; }
         if (sel && attackable && hu) {
           let from = anchorOf(sel).clone().setY(anchorOf(sel).y - 0.35);
           if (approach && approach.path.length > 1) {
@@ -718,9 +722,10 @@ export async function mountGameView(bridge, { container }) {
     const showPlates = !ui.photo && (pm === 'always' || (pm === 'auto' && (camDist < 60 || mapMode.active)));
     plates.classList.toggle('names', camDist < 14);
     plates.classList.toggle('near', camDist < 16);
-    // banners shrink smoothly with the distance (1 → 0.72) and their details fade (stance, morale, tags)
+    // banners shrink smoothly with the distance (1 → 0.72) and their details fade (stance, tags); the morale gauge goes at once
     const far = THREE.MathUtils.smoothstep(camDist, 14, 50);
     plates.style.setProperty('--det', (1 - THREE.MathUtils.smoothstep(camDist, 26, 46)).toFixed(3));
+    plates.style.setProperty('--mos', camDist < 36 ? '1' : '0');
     // banner <-> Strategy token: follows the camera transition (kbMapProgress 0 → 1): the banner glides to the centre of
     // its hex and its cloth turns into the token (CSS --m), the pole and the rest fold away
     const mp = Math.max(0, Math.min(1, window.kbMapProgress || 0));

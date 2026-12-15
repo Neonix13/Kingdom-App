@@ -115,6 +115,14 @@ piece(xform(blade(0.14, 0.05, 0.015), (HX, 1.72, HZ)), 'jiHead', COL['steel'], 4
 piece(xform(blade(0.17, 0.05, 0.012, 0.3), (HX, 1.62, HZ + 0.01), (math.pi / 2, 0, 0)), 'jiBlade', COL['steel'], 4, ji)
 piece(xform(lathe([(0.0, 0.0), (0.035, 0.03), (0.02, 0.09)], seg=6), (HX, 1.52, HZ)), 'jiTassel', 'tint', 4, ji, tint=1, value=100)
 
+# ge (dagger-axe): a hooked blade across the top of the shaft, no point
+ge = FK['ge']
+piece(shaft(1.6, 0.72), 'geShaft', COL['wood'], 4, ge)
+piece(xform(lathe([(0.017, 0.0), (0.014, 0.05), (0.0, 0.07)], seg=6), (HX, 1.52, HZ)), 'geCap', COL['bronze'], 4, ge)
+piece(xform(blade(0.2, 0.055, 0.012, 0.3), (HX, 1.47, HZ + 0.005), (math.pi / 2 - 0.12, 0, 0)), 'geBlade', COL['bronze'], 4, ge)
+piece(xform(box(0.012, 0.11, 0.03), (HX, 1.42, HZ + 0.03)), 'geHu', COL['bronze'], 4, ge)
+piece(xform(lathe([(0.0, 0.0), (0.035, 0.03), (0.02, 0.09)], seg=6), (HX, 1.3, HZ)), 'geTassel', 'tint', 4, ge, tint=1, value=100)
+
 sw = FK['sword']
 piece(xform(blade(0.46, 0.04, 0.012, 0.12), (HX, HY + 0.04, HZ + 0.03), (0.45, 0, 0)), 'swordBlade', COL['steel'], 4, sw)
 piece(xform(box(0.1, 0.022, 0.04, 0.006), (HX, HY + 0.035, HZ + 0.02), (0.45, 0, 0)), 'swordGuard', COL['bronze'], 4, sw)

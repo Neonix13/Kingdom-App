@@ -1610,7 +1610,8 @@ function surroundBase(x, z) {
     + det * 0.22 * t1;
   if (riv) {
     // the bank widens with the height it comes down from: a sloping valley side, not a sheer canyon wall
-    const s = smoothstep(riv.w * 0.55, riv.w * 1.25 + 0.6 + d * 0.015 + Math.max(0, h - RIVERBED_HEIGHT) * 1.2, riv.dist);
+    // right at the board the channel gives way to the board's own banks (edgeHeight continues them): no notch at the seam
+    const s = lerp(1, smoothstep(riv.w * 0.55, riv.w * 1.25 + 0.6 + d * 0.015 + Math.max(0, h - RIVERBED_HEIGHT) * 1.2, riv.dist), smoothstep(0.4, 1.8, d));
     h = lerp(RIVERBED_HEIGHT - 0.25 * smoothstep(2, 25, d), h, s);
   }
   return h;
@@ -2073,6 +2074,24 @@ function randomInHex(cx, cz, rng, radius = 0.86) {
   }
 }
 
+// Trees and bushes keep out of the water: below the river surface, or in a stream bed and on its banks
+const wetCells = new Map();
+const WET_CELL = 0.6;
+for (const c of streamCourses) for (const p of c.pts) {
+  const k = Math.floor(p.x / WET_CELL) * 100003 + Math.floor(p.z / WET_CELL);
+  if (!wetCells.has(k)) wetCells.set(k, []);
+  wetCells.get(k).push(p);
+}
+function wetAt(x, z) {
+  if (groundHeight(x, z) < WATER_LEVEL + 0.08) return true;
+  const ci = Math.floor(x / WET_CELL), cj = Math.floor(z / WET_CELL);
+  for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+    const ps = wetCells.get(i * 100003 + j);
+    if (ps) for (const p of ps) if (Math.hypot(p.x - x, p.z - z) < 0.4 * p.w + 0.1) return true;
+  }
+  return false;
+}
+
 // Forest hexes: dense mixed woodland
 for (const hex of hexesByType.forest || []) {
   const rng = makeRng(hex.q * 7919 + hex.r * 104729 + 13);
@@ -2081,7 +2100,7 @@ for (const hex of hexesByType.forest || []) {
   const target = 10 + Math.floor(rng() * 5);
   for (let tries = 0; tries < 60 && pts.length < target; tries++) {
     const [x, z] = randomInHex(wp.x, wp.z, rng, 0.98);
-    if (pts.some(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 < 0.29 * 0.29)) continue;
+    if (pts.some(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 < 0.29 * 0.29) || wetAt(x, z)) continue;
     pts.push([x, z]);
   }
   const coniferBias = smoothstep(-0.35, 0.35, nPatch(wp.x * 0.06, wp.z * 0.06)) * 0.8 + 0.1;
@@ -2111,6 +2130,7 @@ for (const hex of hexesByType.forest || []) {
   }
   for (let b = 0; b < 4; b++) {
     const [x, z] = randomInHex(wp.x, wp.z, rng, 0.95);
+    if (wetAt(x, z)) continue;
     bushes.push({ x, y: groundHeight(x, z) - 0.02, z, s: 0.6 + rng() * 0.7, ry: rng() * 6.28, color: mul(rng, 0.95, 1.0, 0.85, 0.3) });
   }
 }
@@ -2154,7 +2174,7 @@ for (const [key, hex] of allHexes) {
     }
     if (rng() < 0.06) {
       const [x, z] = randomInHex(wp.x, wp.z, rng, 0.6);
-      if (groundHeight(x, z) < hex.height * HEX_HEIGHT_STEP - 0.6 * HEX_HEIGHT_STEP || roadAt(x, z) > 0.05) continue;
+      if (groundHeight(x, z) < hex.height * HEX_HEIGHT_STEP - 0.6 * HEX_HEIGHT_STEP || roadAt(x, z) > 0.05 || wetAt(x, z)) continue;
       bushes.push({ x, y: groundHeight(x, z) - 0.02, z, s: 0.6 + rng() * 0.6, ry: rng() * 6.28, color: mul(rng, 1.0, 1.0, 0.85, 0.3) });
     }
   } else if (vt === 'field') {
@@ -2189,6 +2209,7 @@ for (const [key, hex] of allHexes) {
       const np = 1 + Math.floor(rng() * 3);
       for (let i = 0; i < np; i++) {
         const [x, z] = randomInHex(wp.x, wp.z, rng, 0.9);
+        if (wetAt(x, z)) continue;
         conifers[rng() < 0.6 ? 0 : 1].push({ x, y: groundHeight(x, z) - 0.04, z, s: 0.6 + rng() * 0.4, sy: 0.95 + rng() * 0.35, ry: rng() * 6.28, color: mul(rng, 0.88, 0.98, 0.86, 0.3) });
       }
     }
@@ -2252,7 +2273,7 @@ for (const [segKey, type] of ruleSegSet) {
       const e = 0.6;
       const gx = groundHeight(jx + e, jz) - groundHeight(jx - e, jz), gz = groundHeight(jx, jz + e) - groundHeight(jx, jz - e);
       const slope = Math.hypot(gx, gz) / (2 * e);
-      if (rng() < smoothstep(0.02, 0.28, fm) * (1 - smoothstep(0.8, 1.4, slope)) * 0.95) {
+      if (rng() < smoothstep(0.02, 0.28, fm) * (1 - smoothstep(0.8, 1.4, slope)) * 0.95 && !wetAt(jx, jz)) {
         const s = 0.9 + rng() * 0.8;
         const ry = rng() * 6.28;
         const near = d < 6;
@@ -2289,6 +2310,54 @@ for (const [segKey, type] of ruleSegSet) {
       if (sl > 0.8) continue;
       grass.push({ x: jx, y: y - 0.01, z: jz, s: 0.8 + rng() * 0.8, sy: 0.8 + rng() * 0.6, ry: rng() * 6.28, color: mul(rng, 1.0, 1.0, 0.9, 0.3) });
       if (rng() < 0.02) flowers.push({ x: jx, y: y - 0.005, z: jz, s: 0.8 + rng() * 0.6, ry: rng() * 6.28, color: new THREE.Color(...FLOWER_COLORS[Math.floor(rng() * FLOWER_COLORS.length)]) });
+    }
+  }
+}
+
+// River and stream banks: clumps of reeds and cattails at the waterline (in patches, not a regular hem), pebbles on
+// the shore; none on roads, bridges, buildings or down a cascade
+const reeds = [];
+{
+  const rng = makeRng(5151);
+  const nReed = makeNoise2D(818);
+  const dryHex = (x, z) => { const h = worldToHex(x, z), t = allHexes.get(`${h.q},${h.r}`)?.terrain; return t === 'bridge' || t === 'building'; };
+  const reed = (x, z, y, k) => {
+    const n = 2 + Math.floor(rng() * 3);
+    for (let i = 0; i < n; i++) {
+      const rx = x + (rng() - 0.5) * 0.16, rz = z + (rng() - 0.5) * 0.16;
+      reeds.push({ x: rx, y: (i ? groundHeight(rx, rz) : y) - 0.02, z: rz, s: (1.0 + rng() * 0.8) * k, sy: 0.8 + rng() * 0.5, ry: rng() * 6.28, color: mul(rng, 1.0, 1.0, 0.9, 0.25) });
+    }
+  };
+  const step = 0.3;
+  for (let z = bz0 - 4; z <= bz1 + 4; z += step) {
+    for (let x = bx0 - 4; x <= bx1 + 4; x += step) {
+      const jx = x + (rng() - 0.5) * step, jz = z + (rng() - 0.5) * step, r = rng();
+      const y = groundHeight(jx, jz);
+      if (y < WATER_LEVEL - 0.06 || y > WATER_LEVEL + 0.12) continue;
+      const patch = nReed(jx * 0.35, jz * 0.35) * 0.5 + 0.5;
+      if (r > smoothstep(0.25, 0.65, patch) * 0.85 || roadAt(jx, jz) > 0.05 || dryHex(jx, jz)) continue;
+      const e = 0.25;
+      const sl = Math.hypot(groundHeight(jx + e, jz) - groundHeight(jx - e, jz), groundHeight(jx, jz + e) - groundHeight(jx, jz - e)) / (2 * e);
+      if (sl > 1.2) continue;
+      if (rng() < 0.12) rocks.push({ x: jx, y: y - 0.04, z: jz, s: 0.08 + rng() * 0.12, sy: 0.5 + rng() * 0.3, ry: rng() * 6.28, color: mul(rng, 0.95, 0.93, 0.88, 0.3) });
+      else reed(jx, jz, y, 1);
+    }
+  }
+  for (const c of streamCourses) {
+    const P = c.pts;
+    for (let i = 1; i < P.length - 1; i += 2) {
+      const p = P[i];
+      if ((p.steep || 0) > 0.2 || (c.toWater && p.s > c.len - 0.6)) continue;
+      const patch = nReed(p.x * 0.5 + 9, p.z * 0.5) * 0.5 + 0.5;
+      let tx = P[i + 1].x - P[i - 1].x, tz = P[i + 1].z - P[i - 1].z;
+      const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
+      for (const side of [-1, 1]) {
+        if (rng() > smoothstep(0.3, 0.7, patch) * 0.8) continue;
+        const off = side * (0.3 + rng() * 0.14) * p.w;
+        const x = p.x - tz * off + (rng() - 0.5) * 0.08, z = p.z + tx * off + (rng() - 0.5) * 0.08;
+        if (roadAt(x, z) > 0.05 || dryHex(x, z)) continue;
+        reed(x, z, groundHeight(x, z), 0.75);
+      }
     }
   }
 }
@@ -2403,7 +2472,10 @@ const grassMesh = vegChunks(grass, [
 const wheatMesh = vegChunks(wheat, [{ geo: VEG.makeWheatGeometry(9), mat: wheatMat, maxDist: 87 }]);
 const flowerMat = vegMat({ wind: true, windBend: 6.0, windFreq: 2.4, fadeNear: 30, fadeFar: 48 }, 'flower');
 const flowerMesh = vegChunks(flowers, [{ geo: VEG.makeFlowerGeometry(), mat: flowerMat, maxDist: 50 }]);
-vegGroup.add(grassMesh, wheatMesh, flowerMesh);
+const reedMat = vegMat({ wind: true, windBend: 0.7, windFreq: 1.3, fadeNear: 34, fadeFar: 56, noFlip: true, clearOnUnits: true }, 'reed', VEG.grassPatch);
+reedMat.side = THREE.DoubleSide;
+const reedMesh = vegChunks(reeds, [{ geo: VEG.makeReedGeometry(3), mat: reedMat, maxDist: 56 }]);
+vegGroup.add(grassMesh, wheatMesh, flowerMesh, reedMesh);
 // contact shadows: a soft dark disc multiplied onto the ground under lone trees, forest edges and bushes, tilted with
 // the slope (not inside dense woods, where the discs would pile up into a black floor)
 const contactMat = new THREE.MeshBasicMaterial({ vertexColors: true, blending: THREE.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -2632,10 +2704,10 @@ const camGuard = createCameraGuard({ camera, controls, top: obstacleTop, groundH
 camGuard.update(0);
 // Depth of field: focus on a world point (selected unit…) or the orbit target; boosted during slow-motion shots
 const dofState = { user: true, quality: false, point: null, boost: 0, focus: 30 };
-const refreshDof = () => { post.dof.enabled = dofState.user && dofState.quality && usePost; };
+const refreshDof = () => { post.dof.blur = dofState.user && dofState.quality && usePost; };
 const _dofV = new THREE.Vector3(), _dofF = new THREE.Vector3();
 function updateDof(rawDt) {
-  if (!post.dof.enabled) return;
+  if (!post.dof.blur) return;
   const rc = post.renderPass.camera;
   rc.getWorldDirection(_dofF);
   const d = Math.max(1, _dofV.subVectors(dofState.point || controls.target, rc.position).dot(_dofF));
@@ -2669,6 +2741,7 @@ function applyQuality(l) {
   dofState.quality = !!l.dof;
   refreshDof();
   grassMesh.visible = l.grass;
+  reedMesh.visible = l.grass;
   flowerMesh.visible = l.grass;
   contactMesh.visible = l.grass;
   wheatMesh.visible = l.far;
@@ -2914,7 +2987,7 @@ return {
     setEnabled(v) { dofState.user = !!v; refreshDof(); },
     setFocus(point) { dofState.point = point || null; },
     setBoost(k) { dofState.boost = Math.max(0, Math.min(1, k)); },
-    get active() { return post.dof.enabled; },
+    get active() { return post.dof.blur; },
     get user() { return dofState.user; },
   },
   camGuard, surfaceHeight: (x, z) => camGuard.surface(x, z),

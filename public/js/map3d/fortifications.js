@@ -26,7 +26,7 @@ export function buildFortifications(api, map) {
   const stairSegs = Object.entries(segmentData || {}).filter(([, t]) => t === 'escalier').map(([k]) => parseSeg(k));
   if (!ramparts.size && !props.length && !stairSegs.length) return;
 
-  const K = { stone: C(0xa39582), stoneDark: C(0x7f7467), pave: C(0x8a8070), cloth: C(0xd8ccb0), clothDark: C(0xb9ab8b), red: C(0xa8352a), gold: C(0xb58a3a) };
+  const K = { stone: C(0xa39582), stoneDark: C(0x7f7467), earth: C(0x9a7a52), earthDark: C(0x7e6243), pave: C(0x8a8070), cloth: C(0xd8ccb0), clothDark: C(0xb9ab8b), red: C(0xa8352a), gold: C(0xb58a3a) };
   const top = (h) => h.height * HEX_HEIGHT_STEP;
   const hk = (q, r) => `${q},${r}`;
   const S3 = Math.sqrt(3);
@@ -106,10 +106,10 @@ export function buildFortifications(api, map) {
     if (capture && solids && bot <= groundHeight((A.x + Bp.x) / 2, (A.z + Bp.z) / 2) + 0.3) solids.push({ k: 'seg', ax: A.x, az: A.z, bx: Bp.x, bz: Bp.z, nx: n.x, nz: n.z, wo: wo + (opt.noFoot ? 0 : 0.22), wi, top: Math.max(yA, yB) + 0.2 });
     const ao = off(A, wo), bo = off(Bp, wo), ai = off(A, -wi), bi = off(Bp, -wi);
     B.quad(Vxz(ao, yA + lift), Vxz(bo, yB + lift), Vxz(bi, yB + lift), Vxz(ai, yA + lift), K.pave, 2);
-    B.quad(Vxz(ao, bot), Vxz(bo, bot), Vxz(bo, yB), Vxz(ao, yA), K.stone, 1);
-    B.quad(Vxz(bi, bot), Vxz(ai, bot), Vxz(ai, yA), Vxz(bi, yB), K.stone, 1);
-    if (!opt.openA) B.quad(Vxz(ai, bot), Vxz(ao, bot), Vxz(ao, yA), Vxz(ai, yA), K.stone, 1);
-    if (!opt.openB) B.quad(Vxz(bo, bot), Vxz(bi, bot), Vxz(bi, yB), Vxz(bo, yB), K.stone, 1);
+    B.quad(Vxz(ao, bot), Vxz(bo, bot), Vxz(bo, yB), Vxz(ao, yA), K.earth, 5);
+    B.quad(Vxz(bi, bot), Vxz(ai, bot), Vxz(ai, yA), Vxz(bi, yB), K.earth, 5);
+    if (!opt.openA) B.quad(Vxz(ai, bot), Vxz(ao, bot), Vxz(ao, yA), Vxz(ai, yA), K.earth, 5);
+    if (!opt.openB) B.quad(Vxz(bo, bot), Vxz(bi, bot), Vxz(bi, yB), Vxz(bo, yB), K.earth, 5);
     if (!opt.noFoot) {
       // battered foot on the outer side
       const footH = (y) => bot + 0.5 + Math.max(0.2, Math.min(0.9, (y - bot - 0.5) * 0.32));
@@ -122,19 +122,19 @@ export function buildFortifications(api, map) {
     // parapets: crenellated on the outer side, low breast-wall on the inner side
     const para = (d, w, h, col) => {
       const p0 = off(A, d), p1 = off(Bp, d), q0 = off(A, d - w), q1 = off(Bp, d - w);
-      B.quad(Vxz(p0, yA), Vxz(p1, yB), Vxz(p1, yB + h), Vxz(p0, yA + h), col, 1);
-      B.quad(Vxz(q1, yB), Vxz(q0, yA), Vxz(q0, yA + h), Vxz(q1, yB + h), col, 1);
+      B.quad(Vxz(p0, yA), Vxz(p1, yB), Vxz(p1, yB + h), Vxz(p0, yA + h), col, 5);
+      B.quad(Vxz(q1, yB), Vxz(q0, yA), Vxz(q0, yA + h), Vxz(q1, yB + h), col, 5);
       B.quad(Vxz(p0, yA + h), Vxz(p1, yB + h), Vxz(q1, yB + h), Vxz(q0, yA + h), col, 1);
     };
-    para(wo, 0.11, 0.2, K.stoneDark);
-    para(-wi + 0.08, 0.08, 0.12, K.stone);
+    para(wo, 0.11, 0.2, K.earthDark);
+    para(-wi + 0.08, 0.08, 0.12, K.earth);
     const L2 = Math.hypot(Bp.x - A.x, Bp.z - A.z);
     const step = 0.34;
     for (let u = (L2 % step) / 2 + step / 2; u < L2 - 0.08; u += step) {
       const f = u / L2;
       const y = yA + (yB - yA) * f + 0.2;
       const c0 = off({ x: A.x + (Bp.x - A.x) * f, z: A.z + (Bp.z - A.z) * f }, wo - 0.055);
-      hbox(B, c0.x, y, y + 0.15, c0.z, t, 0.085, 0.055, K.stoneDark, 1);
+      hbox(B, c0.x, y, y + 0.15, c0.z, t, 0.085, 0.055, K.earthDark, 5);
     }
   }
 
@@ -188,8 +188,8 @@ export function buildFortifications(api, map) {
     let bot = Infinity;
     for (let i = 0; i < 6; i++) { const p = hexCorner(c.x, c.z, i); bot = Math.min(bot, groundHeight(p.x, p.z)); }
     const y = top(h);
-    prism(B, c.x, bot - 0.5, c.z, 1.08, 1.02, y - 0.03 - bot + 0.5, K.stone, 1, 8, Math.PI / 8);
-    prism(B, c.x, y, c.z, 1.04, 1.04, 0.2, K.stoneDark, 1, 8, Math.PI / 8);
+    prism(B, c.x, bot - 0.5, c.z, 1.08, 1.02, y - 0.03 - bot + 0.5, K.earth, 5, 8, Math.PI / 8);
+    prism(B, c.x, y, c.z, 1.04, 1.04, 0.2, K.earthDark, 5, 8, Math.PI / 8);
   }
 
   // --- Point features ---

@@ -183,3 +183,19 @@ test('simultané : retirer ou remplacer l\'ordre prérempli met fin à la marche
   assert.deepEqual([A.q, A.r], [4, 4]);
   assert.equal(A.march, null);
 });
+
+test('simultané : une posture prévue au-delà de la partie de marche faite ce tour attend son étape', () => {
+  const { room, A, B, T } = simSetup();
+  put(room, A, 1, 4); put(room, B, 13, 8);
+  const before = A.stance;
+  assert.notEqual(before, 'defense_combat');
+  const route = [[2, 4], [3, 4], [4, 4], [5, 4], [6, 4], [7, 4], [8, 4], [9, 4]];
+  const res = T.setOrders(room, 'p0', { [A.id]: { type: 'move', path: route, march: true, stance: 'defense_combat', stanceAt: 5 } });
+  assert.ok(res.ok, res.error);
+  assert.deepEqual(res.orders[A.id].path, route.slice(0, 3), 'la posture lointaine ne raccourcit pas la marche de ce tour');
+  T.resolve(room, 1);
+  assert.deepEqual([A.q, A.r], [4, 4]);
+  assert.equal(A.stance, before, 'pas de changement de posture avant l\'étape prévue');
+  T.resolve(room, 2);
+  assert.equal(A.stance, 'defense_combat', 'posture prise au tour où la marche atteint l\'étape');
+});

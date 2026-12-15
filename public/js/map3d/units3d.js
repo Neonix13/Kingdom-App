@@ -35,7 +35,7 @@ const TAU = Math.PI * 2;
 const S = 0.3;
 const RIDER_Y = 0.262;
 
-const FK = { helmet: 1, bun: 2, hood: 3, straw: 4, lamellar: 5, round: 6, tower: 7, spear: 8, ji: 9, sword: 10, crossbow: 11, quiver: 12, fork: 13, hammer: 14, shovel: 15, pole: 16, daggers: 17, planks: 18, cloak: 19 };
+const FK = { helmet: 1, bun: 2, hood: 3, straw: 4, lamellar: 5, round: 6, tower: 7, spear: 8, ji: 9, sword: 10, crossbow: 11, quiver: 12, fork: 13, hammer: 14, shovel: 15, pole: 16, daggers: 17, planks: 18, cloak: 19, ge: 20 };
 const RK = { helmet: 1, plume: 2, lamellar: 3, ji: 4, bow: 5, quiver: 6, cape: 7, pole: 8, guandao: 9, sword: 10, round: 11, bun: 12, mace: 13, axe: 14, mask: 15, horns: 16 };
 const HK = { barding: 1, chanfron: 2, cloth: 3 };
 const CK = { war: 1, cart: 2, pole: 3, crew: 4 };
@@ -153,6 +153,8 @@ function buildFoot() {
   b.add(cyl(0.012, 0.014, 1.8, 4), xf(hx, 0.82, hz + 0.02), COL.wood, 4, FK.ji);
   b.add(cone(0.028, 0.15, 4), xf(hx, 1.79, hz + 0.02), COL.steel, 4, FK.ji);
   b.add(box(0.014, 0.045, 0.17), xf(hx, 1.6, hz + 0.1), COL.steel, 4, FK.ji);
+  b.add(cyl(0.012, 0.014, 1.6, 4), xf(hx, 0.72, hz + 0.02), COL.wood, 4, FK.ge);
+  b.add(box(0.014, 0.05, 0.2), xf(hx, 1.47, hz + 0.11), COL.bronze, 4, FK.ge);
   b.add(box(0.035, 0.44, 0.012), xf(hx, hy + 0.23, hz + 0.11, 0.45), COL.steel, 4, FK.sword);
   b.add(box(0.09, 0.025, 0.035), xf(hx, hy + 0.03, hz + 0.02, 0.45), COL.bronze, 4, FK.sword);
   b.add(box(0.045, 0.045, 0.36), xf(-0.1, 0.5, 0.2), COL.wood, 4, FK.crossbow);
@@ -199,7 +201,7 @@ await Promise.all(GENERAL_MODEL_IDS.map(async (gid) => {
 }));
 
 const IRREG = bits(FK.bun, FK.hood, FK.straw, FK.cloak, FK.fork, FK.hammer, FK.shovel, FK.planks, FK.daggers);
-const FOOT_A = new Set([0, FK.helmet, FK.lamellar, FK.round, FK.tower, FK.spear, FK.ji, FK.sword, FK.crossbow, FK.quiver, FK.pole]);
+const FOOT_A = new Set([0, FK.helmet, FK.lamellar, FK.round, FK.tower, FK.spear, FK.ji, FK.ge, FK.sword, FK.crossbow, FK.quiver, FK.pole]);
 const FOOT_B = new Set([0, FK.helmet, FK.bun, FK.hood, FK.straw, FK.cloak, FK.fork, FK.hammer, FK.shovel, FK.planks, FK.daggers, FK.crossbow, FK.quiver, FK.pole, FK.sword]);
 function subset(geo, slots) {
   const info = geo.attributes.aInfo, idx = geo.index.array, out = [];
@@ -533,14 +535,18 @@ const RIG_GLSL = {
 }`,
 };
 
+// lacquered armour (lamellar plates, horse barding) has a gloss the cloth and leather don't
+const LACQUER_SLOT = { foot: FK.lamellar, rider: RK.lamellar, horse: HK.barding, chariot: -1 };
 function rigMaterial(kind) {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, metalness: 0, flatShading: true, envMapIntensity: 0.6 });
   return patchLit(mat, {}, (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('void main() {', COMMON_V() + '\nvoid main() {')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + RIG_GLSL[kind]());
+      .replace('void main() {', COMMON_V() + '\nvarying float vLacq;\nvoid main() {')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + RIG_GLSL[kind]()
+        + `\nvLacq = abs( aInfo.y - ${LACQUER_SLOT[kind].toFixed(1)} ) < 0.5 ? 1.0 : 0.0;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', 'varying vec3 vTint;\nvarying float vDesat;\nvarying float vGlow;\nvoid main() {')
+      .replace('void main() {', 'varying vec3 vTint;\nvarying float vDesat;\nvarying float vGlow;\nvarying float vLacq;\nvoid main() {')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix( roughnessFactor, 0.32, vLacq );')
       .replace('#include <color_fragment>', `#include <color_fragment>
   diffuseColor.rgb *= vTint;
   { float l = dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( l ), vDesat * 0.35 ) * ( 1.0 - 0.1 * vDesat ); }`)
@@ -555,8 +561,13 @@ function clothMaterial(glyphTex) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = G.uTime;
     shader.uniforms.uGlyphs = { value: glyphTex };
+    shader.uniforms.uWindDir = G.uWindDir;
+    shader.uniforms.uWindStrength = G.uWindStrength;
     shader.vertexShader = shader.vertexShader.replace('void main() {', `
 uniform float uTime;
+uniform vec2 uWindDir;
+uniform float uWindStrength;
+varying float vSide;
 attribute vec4 iA;
 attribute vec4 iB;
 attribute vec4 iC;
@@ -573,11 +584,17 @@ void main() {`).replace('#include <project_vertex>', `
   else if ( bt < 1.5 ) anc.y += walk * abs( sin( uTime * mix( 6.0, 10.5, run ) + ph ) ) * mix( 0.008, 0.02, run ) * sc;
   vec3 tc = cameraPosition - anc; tc.y = 0.0; tc = normalize( tc + vec3( 1e-4, 0.0, 0.0 ) );
   vec3 rt = vec3( tc.z, 0.0, - tc.x );
+  // the cloth streams downwind (the wind of the grass and trees), on the side of the pole the wind blows to as seen
+  // from the camera, and turns a little toward it: it still faces the camera, so the character stays readable
+  vec3 wd = normalize( vec3( uWindDir.x, 0.0, uWindDir.y ) + vec3( 1e-4, 0.0, 0.0 ) );
+  float side = dot( rt, wd ) >= 0.0 ? 1.0 : - 1.0;
+  rt = normalize( rt * side + wd * 0.55 );
+  vSide = side;
   float W = ( style > 0.5 ? ${f4(CLOTH_DIM[1][0])} : ${f4(CLOTH_DIM[0][0])} ) * gsc;
   float Hh = ( style > 0.5 ? ${f4(CLOTH_DIM[1][1])} : ${f4(CLOTH_DIM[0][1])} ) * gsc;
   float u = position.x, v = - position.y;
   float sp = 4.5 + g * 3.0;
-  float wv = ( sin( u * 4.5 + v * 1.5 - uTime * sp + ph ) * 0.6 + sin( u * 7.0 + v * 3.0 - uTime * sp * 1.43 + ph * 2.0 ) * 0.4 ) * u * ( 0.13 + 0.08 * g );
+  float wv = ( sin( u * 4.5 + v * 1.5 - uTime * sp + ph ) * 0.6 + sin( u * 7.0 + v * 3.0 - uTime * sp * 1.43 + ph * 2.0 ) * 0.4 ) * u * ( 0.13 + 0.08 * g ) * ( 0.6 + 0.4 * uWindStrength );
   vec3 wp = anc + rt * ( u * W * ( 1.0 - 0.05 * g ) ) - vec3( 0.0, v * Hh, 0.0 ) + tc * wv * W;
   if ( iB.w > 0.0 && uTime > iB.w ) wp = anc;
   vCUv = vec2( u, v );
@@ -587,6 +604,7 @@ void main() {`).replace('#include <project_vertex>', `
   gl_Position = projectionMatrix * mvPosition;`);
     shader.fragmentShader = shader.fragmentShader.replace('void main() {', `
 uniform sampler2D uGlyphs;
+varying float vSide;
 varying vec2 vCUv;
 varying vec4 vCI;
 varying vec3 vTeamC;
@@ -600,6 +618,7 @@ void main() {`).replace('#include <color_fragment>', `
   vec3 col = mix( team, trim, edge );
   float aspect = vCI.y > 0.5 ? ${f4(CLOTH_DIM[1][0] / CLOTH_DIM[1][1])} : ${f4(CLOTH_DIM[0][0] / CLOTH_DIM[0][1])};
   vec2 gp = vec2( ( cu.x - 0.14 ) / 0.72, ( cu.y - 0.13 ) / ( 0.72 * aspect ) );
+  if ( vSide < 0.0 ) gp.x = 1.0 - gp.x; // cloth to the left of the pole: the character is not mirrored
   if ( gp.x > 0.0 && gp.x < 1.0 && gp.y > 0.0 && gp.y < 1.0 ) {
     float ga = texture2D( uGlyphs, vec2( ( vCI.x + gp.x ) / 8.0, 1.0 - gp.y ) ).a;
     vec3 ink = lum > 0.3 ? vec3( 0.02 ) : vec3( 0.93, 0.87, 0.72 );
@@ -858,7 +877,7 @@ const SPECS = {
   pietaille: { anchorH: 0.72, make: infantry(20, 5, 0.19, 0.2, (r) => bits(pick(r, [FK.bun, FK.straw, FK.bun]), pick(r, [FK.fork, FK.spear, FK.fork, FK.shovel])), bits(FK.bun, FK.pole)) },
   soldats: { anchorH: 0.75, make: infantry(18, 6, 0.18, 0.2, () => bits(FK.helmet, FK.lamellar, FK.sword, FK.round), bits(FK.helmet, FK.lamellar, FK.pole)) },
   phalange: { anchorH: 0.75, make: infantry(18, 6, 0.165, 0.19, () => bits(FK.helmet, FK.lamellar, FK.tower, FK.spear), bits(FK.helmet, FK.lamellar, FK.pole)) },
-  lancier: { anchorH: 0.78, make: infantry(18, 6, 0.18, 0.21, () => bits(FK.helmet, FK.lamellar, FK.ji), bits(FK.helmet, FK.lamellar, FK.pole)) },
+  lancier: { anchorH: 0.78, make: infantry(18, 6, 0.18, 0.21, (r) => bits(FK.helmet, FK.lamellar, pick(r, [FK.ji, FK.ge, FK.ji])), bits(FK.helmet, FK.lamellar, FK.pole)) },
   archer: { anchorH: 0.75, make: infantry(12, 6, 0.19, 0.24, (r) => bits(pick(r, [FK.bun, FK.helmet]), FK.crossbow, FK.quiver), bits(FK.helmet, FK.quiver, FK.pole)) },
   archer_elite: { anchorH: 0.75, make: infantry(12, 6, 0.19, 0.24, () => bits(FK.helmet, FK.lamellar, FK.crossbow, FK.quiver), bits(FK.helmet, FK.lamellar, FK.pole)) },
   espion: { anchorH: 0.6, make: loose([[0, 0.18], [-0.24, -0.04], [0.23, -0.08], [0.02, -0.3]], () => bits(FK.hood, FK.cloak, FK.sword)) },
@@ -1267,6 +1286,71 @@ export function createUnitLayer(world, { getPlayerColor = () => '#bbbbbb', getPl
     return 1.3;
   }
   const _aim = { x: 0, z: 0, yaw: 0, trail: false, cx: 0, cz: 0 };
+  // Crowd steering (in the spirit of DetourCrowd): a soldier heading for his place sidesteps the comrades standing in
+  // his way, toward the side he already leans to, instead of walking into them and being shoved back
+  const LOOK = 0.45, CORR = 0.2;
+  function crowdSteer(ms, m, aim) {
+    let dx = aim.x - m.wx, dz = aim.z - m.wz;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.12) return;
+    dx /= d; dz /= d;
+    const look = Math.min(LOOK, d);
+    let side = 0;
+    for (const b of ms) {
+      if (!b || b === m) continue;
+      const rx = b.wx - m.wx, rz = b.wz - m.wz;
+      const along = rx * dx + rz * dz;
+      if (along <= 0.02 || along > look) continue;
+      const lat = rx * dz - rz * dx;
+      const corr = isCav(b) || isCav(m) ? CORR * 1.6 : CORR;
+      if (Math.abs(lat) >= corr) continue;
+      // a comrade walking the same way at least as fast is not in the way
+      const bv = b.v * (Math.sin(b.wyaw) * dx + Math.cos(b.wyaw) * dz);
+      if (bv >= m.v * 0.8 && bv > 0.2) continue;
+      const w = (1 - Math.abs(lat) / corr) * (1 - along / (look + 0.01));
+      side += (lat > 0 ? -1 : 1) * w;
+    }
+    if (!side) return;
+    const k = Math.max(-1, Math.min(1, side)) * Math.min(0.28, d * 0.6);
+    aim.x += dz * k; aim.z -= dx * k;
+  }
+  // soldiers of different units moving or fighting side by side keep their distance too (one pass over all of them)
+  const _cells = new Map();
+  function crowdSeparate() {
+    _cells.clear();
+    let n = 0;
+    for (const f of active) {
+      if (!f.free) continue;
+      for (const m of f.members) {
+        if (!m || m.dieT || m.hidden || m.duel) continue;
+        const k = Math.floor(m.wx / 0.4) * 73856093 ^ Math.floor(m.wz / 0.4) * 19349663;
+        let c = _cells.get(k);
+        if (!c) _cells.set(k, (c = []));
+        c.push(m, f);
+        n++;
+      }
+    }
+    if (n < 2) return;
+    for (const f of active) {
+      if (!f.free) continue;
+      for (const a of f.members) {
+        if (!a || a.dieT || a.hidden || a.duel) continue;
+        const cx = Math.floor(a.wx / 0.4), cz = Math.floor(a.wz / 0.4), ra = isCav(a) ? 0.21 : 0.11;
+        for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iz = cz - 1; iz <= cz + 1; iz++) {
+          const c = _cells.get(ix * 73856093 ^ iz * 19349663);
+          if (!c) continue;
+          for (let j = 0; j < c.length; j += 2) {
+            const b = c[j];
+            if (c[j + 1] === f || b === a) continue;
+            const dx = b.wx - a.wx, dz = b.wz - a.wz, d2 = dx * dx + dz * dz, r = (ra + (isCav(b) ? 0.21 : 0.11)) / 2;
+            if (d2 >= r * r || d2 < 1e-10) continue;
+            const d = Math.sqrt(d2), push = (r - d) * 0.25 / d;
+            a.wx -= dx * push; a.wz -= dz * push;
+          }
+        }
+      }
+    }
+  }
   function stepFree(f, dt) {
     const t = now(), tr = tier();
     const marching = !!f.ov || f.moving;
@@ -1293,6 +1377,7 @@ export function createUnitLayer(world, { getPlayerColor = () => '#bbbbbb', getPl
       let maxS = memberAim(f, m, t, marching, _aim) * m.smul * (cav ? 1.5 : 1);
       // keep the aim clear of walls and buildings: on the march, around the leader's path (single file through gates)
       if (_aim.trail) { m.cx = _aim.cx; m.cz = _aim.cz; m.L = f.L && f.L.forced ? f.L : levelAt(_aim.cx, _aim.cz); } else { m.cx = f.px; m.cz = f.pz; m.L = f.L; }
+      if (tr.sep && !m.duel) crowdSteer(ms, m, _aim);
       obs.fit(_aim.x, _aim.z, m.L, m.cx, m.cz, _fo);
       _aim.x = _fo.x; _aim.z = _fo.z;
       if (_fo.hide !== !!m.hidden) { m.hidden = _fo.hide; }
@@ -1677,6 +1762,7 @@ export function createUnitLayer(world, { getPlayerColor = () => '#bbbbbb', getPl
   function update(dt) {
     const t = now();
     for (const f of active) if (!stepFormation(f, dt)) active.delete(f);
+    if (tier().sep) crowdSeparate();
     if (dying.length && dying[0] !== undefined) {
       let keep = null;
       for (const d of dying) {

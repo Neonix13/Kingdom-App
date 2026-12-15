@@ -325,7 +325,7 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
       if (e.event === 'ambush') {
         emit(tx, r => (r.role === 'spectator' ? spectatorsLive(room) : (r.member.id === e.playerId || r.member.id === e.byPlayerId)), e);
       } else if (e.event === 'map_edit') {
-        const { unitId, playerId, ...pub } = e;
+        const { unitId, playerId, q1, r1, ...pub } = e; // the others never learn the hex of the unit that did it
         emitBuild(tx, 'all', (r) => (r.role === 'player' && r.member.id === playerId ? e : pub));
       } else {
         emit(tx, 'all', e);
@@ -456,15 +456,18 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
     return room.mode === 'simultaneous';
   }
 
-  // Opens the planning of room.turn; its timer starts once the playback of the previous resolution is over
-  function planningStartFlow(tx, startsAt) {
+  // Opens the planning of room.turn; its timer starts once the playback of the previous resolution is over.
+  // startsFor: each player's own start (end of its own playback, see viewDurationMs); the server waits for the latest
+  function planningStartFlow(tx, startsAt, startsFor = null) {
     const room = tx.room;
     const sim = room.sim || (room.turns.stateFor(room, null), room.sim);
     const sec = room.settings.planningTimer;
     sim.planningStartsAt = startsAt;
+    sim.planningStartsFor = startsFor || {};
     sim.planningEndsAt = sec > 0 ? startsAt + sec * 1000 : null;
     emitBuild(tx, 'all', (r) => {
-      const msg = { event: 'planning_start', turn: room.turn, startsAt, endsAt: sim.planningEndsAt, ...room.timeState() };
+      const own = r.role === 'player' && sim.planningStartsFor[r.member.id] != null ? sim.planningStartsFor[r.member.id] : startsAt;
+      const msg = { event: 'planning_start', turn: room.turn, startsAt: own, endsAt: sec > 0 ? own + sec * 1000 : null, ...room.timeState() };
       if (r.role === 'player') msg.commandPoints = { max: room.turns.commandPoints(room, r.member.id) };
       return msg;
     });
@@ -484,15 +487,16 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
   // Resolution message for one recipient (also used on reconnection while the playback runs)
   function resolutionMessage(room, r, t, pb = room.sim && room.sim.playback) {
     if (!pb) return null;
-    let view, start;
+    let view, start, endsAt = pb.endsAt;
     if (r.role === 'spectator') {
       if (!spectatorsLive(room)) return null;
       view = pb.full; start = pb.startAll;
     } else {
       view = pb.views[r.member.id]; start = pb.start[r.member.id];
+      if (pb.ends && pb.ends[r.member.id] != null) endsAt = pb.ends[r.member.id];
     }
     if (!view) return null;
-    return { event: 'resolution', turn: pb.turn, seed: pb.seed, durationMs: pb.endsAt - pb.startedAt, startedAt: pb.startedAt, elapsedMs: Math.max(0, t - pb.startedAt), start: { units: start || [] }, ticks: view.ticks };
+    return { event: 'resolution', turn: pb.turn, seed: pb.seed, durationMs: endsAt - pb.startedAt, startedAt: pb.startedAt, elapsedMs: Math.max(0, t - pb.startedAt), start: { units: start || [] }, ticks: view.ticks };
   }
 
   function resolveFlow(tx) {
@@ -504,12 +508,13 @@ function createProtocol({ store, transport, scheduler = null, now = Date.now, co
     // stored for reconnections during the playback: without the roll breakdowns (room size)
     const slim = (view) => ({ ticks: view.ticks.map(tk => ({ t: tk.t, events: tk.events.map(e => (e.log && e.log.breakdown ? { ...e, log: { ...e.log, breakdown: undefined } } : e)) })) });
     const stored = { views: Object.fromEntries(Object.entries(res.views).map(([id, view]) => [id, slim(view)])), full: slim(res.full) };
-    room.sim.playback = { turn: res.turn, seed, startedAt: tx.t, endsAt: tx.t + res.durationMs, views: res.views, full: res.full, start: res.start, startAll: res.startAll };
+    const ends = Object.fromEntries(Object.entries(res.viewDurationMs || {}).map(([id, d]) => [id, tx.t + d]));
+    room.sim.playback = { turn: res.turn, seed, startedAt: tx.t, endsAt: tx.t + res.durationMs, ends, views: res.views, full: res.full, start: res.start, startAll: res.startAll };
     const live = room.sim.playback;
     emitBuild(tx, 'all', (r) => resolutionMessage(room, r, tx.t, live));
     room.sim.playback = { ...live, ...stored };
     if (room.phase === 'battle') {
-      planningStartFlow(tx, tx.t + res.durationMs);
+      planningStartFlow(tx, tx.t + res.durationMs, ends);
       room._recordKeyframe();
     }
     gameOverFlow(tx);

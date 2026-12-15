@@ -12,7 +12,7 @@ const GradeShader = {
     uSaturation: { value: 1.12 },
     uShadowTint: { value: new THREE.Vector3(-0.004, 0.0, 0.012) },
     uHighlightTint: { value: new THREE.Vector3(1.03, 1.0, 0.95) },
-    uContrast: { value: 1.06 },
+    uContrast: { value: 1.14 },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -111,8 +111,12 @@ class DisplayGradePass extends ShaderPass {
   }
 }
 
-// Light depth of field: gathers a golden-angle disc whose radius grows with the distance to the focus plane.
-// Reads the scene depth resolved with the colour (depthTexture on the composer targets).
+// Depth effects, read from the scene depth resolved with the colour (depthTexture on the composer targets):
+// - light ink outline: a dark line where the depth breaks (silhouettes of soldiers, walls, roofs, cliffs), measured
+//   on inverse depth, which is linear across any flat surface, so slopes and grazing ground stay clean; only the
+//   nearer side of a break is inked, and the line fades out with distance;
+// - light depth of field (when uBlur is on): gathers a golden-angle disc whose radius grows with the distance to the
+//   focus plane.
 const DofShader = {
   uniforms: {
     tDiffuse: { value: null },
@@ -122,7 +126,12 @@ const DofShader = {
     uFocus: { value: 30 },
     uAperture: { value: 0.6 },
     uMaxBlur: { value: 5 },
+    uBlur: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
+    uInkPx: { value: 1 },
+    uInk: { value: 0.55 },
+    uInkColor: { value: new THREE.Color(0.24, 0.18, 0.16) },
+    uInkFade: { value: new THREE.Vector2(70, 220) },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -131,19 +140,31 @@ const DofShader = {
   fragmentShader: /* glsl */`
     uniform sampler2D tDiffuse;
     uniform sampler2D tDepth;
-    uniform float uNear, uFar, uFocus, uAperture, uMaxBlur;
-    uniform vec2 uResolution;
+    uniform float uNear, uFar, uFocus, uAperture, uMaxBlur, uBlur, uInkPx, uInk;
+    uniform vec2 uResolution, uInkFade;
+    uniform vec3 uInkColor;
     varying vec2 vUv;
-    float viewZ( vec2 uv ) {
+    float invZ( vec2 uv ) {
       float z = texture2D( tDepth, uv ).x * 2.0 - 1.0;
-      return 2.0 * uNear * uFar / ( uFar + uNear - z * ( uFar - uNear ) );
+      return ( uFar + uNear - z * ( uFar - uNear ) ) / ( 2.0 * uNear * uFar );
+    }
+    float viewZ( vec2 uv ) { return 1.0 / invZ( uv ); }
+    vec3 inked( vec3 c, float z0 ) {
+      if ( uInk <= 0.0 || z0 > uInkFade.y ) return c;
+      vec2 px = uInkPx / uResolution;
+      float w0 = 1.0 / z0;
+      float lap = ( 4.0 * w0 - invZ( vUv - vec2( px.x, 0.0 ) ) - invZ( vUv + vec2( px.x, 0.0 ) )
+                  - invZ( vUv - vec2( 0.0, px.y ) ) - invZ( vUv + vec2( 0.0, px.y ) ) ) / w0;
+      float k = smoothstep( 0.04, 0.16, lap ) * uInk * ( 1.0 - smoothstep( uInkFade.x, uInkFade.y, z0 ) );
+      return mix( c, c * uInkColor, k );
     }
     // near blur is softened: the foreground of a strategy view is large on screen
     float coc( float z ) { return clamp( abs( z - uFocus ) / max( z, 0.001 ) * uAperture * ( z < uFocus ? 0.6 : 1.0 ), 0.0, 1.0 ) * uMaxBlur; }
     void main() {
       vec4 base = texture2D( tDiffuse, vUv );
       float z0 = viewZ( vUv );
-      float c0 = coc( z0 );
+      base.rgb = inked( base.rgb, z0 );
+      float c0 = coc( z0 ) * uBlur;
       if ( c0 < 0.45 ) { gl_FragColor = base; return; }
       vec3 acc = base.rgb;
       float wsum = 1.0;
@@ -167,12 +188,15 @@ class DofPass extends ShaderPass {
   constructor(getCamera) {
     super(DofShader);
     this.getCamera = getCamera;
+    this.blur = false;
     this.baseBlur = 4;
   }
   render(renderer, writeBuffer, readBuffer, deltaTime, maskActive) {
     const u = this.uniforms;
     const cam = this.getCamera();
     u.tDepth.value = readBuffer.depthTexture;
+    u.uBlur.value = this.blur ? 1 : 0;
+    u.uInkPx.value = Math.max(1, readBuffer.height / 1000);
     u.uNear.value = cam.near;
     u.uFar.value = cam.far;
     u.uResolution.value.set(readBuffer.width, readBuffer.height);
@@ -189,7 +213,6 @@ export function createPost(renderer, scene, camera) {
   if (!composer.renderTarget2.depthTexture) composer.renderTarget2.depthTexture = new THREE.DepthTexture(size.x, size.y);
   const renderPass = new RenderPass(scene, camera);
   const dof = new DofPass(() => renderPass.camera);
-  dof.enabled = false;
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), 0.35, 0.45, 2.4);
   const grade = new ShaderPass(GradeShader);
   const output = new OutputPass();

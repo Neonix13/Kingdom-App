@@ -65,12 +65,39 @@ export function createMapEditsLayer(world) {
         }
       }
     } else if (type === 'echelle') {
-      for (const s of [-1, 1]) {
-        const x = f.mx + f.ux * s * 0.09, z = f.mz + f.uz * s * 0.09;
-        const m = add(box, wood, x, groundHeight(x, z) + 0.35, z, 0.03, 0.75, 0.03, yaw);
-        m.rotation.set(0.35 * -f.vz, yaw, 0.35 * f.vx, 'YXZ');
+      // from the foot of the (organic, uneven) rock slope to its lip, always clear of the rock
+      const up = groundHeight(f.mx + f.vx * 0.6, f.mz + f.vz * 0.6) >= groundHeight(f.mx - f.vx * 0.6, f.mz - f.vz * 0.6) ? 1 : -1;
+      const at = (s, o = 0) => ({ x: f.mx + f.vx * up * s + f.ux * o, z: f.mz + f.vz * up * s + f.uz * o });
+      const g = (s) => { let y = -Infinity; for (const o of [-0.1, 0, 0.1]) { const p = at(s, o); y = Math.max(y, groundHeight(p.x, p.z)); } return y; };
+      const hiY = g(0.6), loY = g(-0.6);
+      let top = 0.6, foot = -0.6, yTop, yFoot;
+      if (hiY - loY < 0.25) {
+        // hardly any step to see: a ladder leaning at the usual angle
+        top = 0.05; foot = -0.25; yFoot = g(foot); yTop = yFoot + 0.6;
+      } else {
+        for (let s = 0; s <= 0.6; s += 0.05) if (g(s) >= hiY - 0.04) { top = s; break; }
+        for (let s = 0; s >= -0.6; s -= 0.05) if (g(s) <= loY + 0.04) { foot = s; break; }
+        yTop = g(top) + 0.04;
+        // a bulge of the rock in the way: the foot steps back a little, then the top rests a bit higher
+        const pen = () => { const yf = g(foot); let p = 0; for (let i = 1; i < 12; i++) { const s = foot + (top - foot) * i / 12; p = Math.max(p, g(s) + 0.03 - (yf + (yTop - yf) * i / 12)); } return p; };
+        for (let k = 0; k < 4 && pen() > 0; k++) foot -= 0.06;
+        yTop += pen() * 1.6;
+        yFoot = g(foot);
       }
-      for (let i = 0; i < 5; i++) add(box, wood, f.mx, f.y + 0.08 + i * 0.13, f.mz, 0.02, 0.02, 0.2, yaw);
+      const a = at(foot), b = at(top);
+      const dir = new THREE.Vector3(b.x - a.x, yTop - yFoot, b.z - a.z);
+      const len = dir.length();
+      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+      const rail = (o) => {
+        const m = add(box, wood, (a.x + b.x) / 2 + f.ux * o, (yFoot + yTop) / 2, (a.z + b.z) / 2 + f.uz * o, 0.03, len + 0.1, 0.03);
+        m.quaternion.copy(q);
+      };
+      rail(-0.09); rail(0.09);
+      const n = Math.max(3, Math.round(len / 0.14));
+      for (let i = 1; i < n; i++) {
+        const t = i / n;
+        add(box, wood, a.x + (b.x - a.x) * t, yFoot + (yTop - yFoot) * t, a.z + (b.z - a.z) * t, 0.02, 0.02, 0.2, yaw);
+      }
     } else if (type === 'bridge') {
       const deck = add(box, wood, f.mx, f.y + 0.1, f.mz, 0.04, 0.05, f.d * 0.55, Math.atan2(f.vx, f.vz));
       deck.scale.set(f.len * 0.55, 0.05, f.d * 0.6);

@@ -186,7 +186,7 @@ class GameRoom {
     unit.speedRemaining = Math.max(0, rules.snap(unit.speedRemaining - ab.cost));
     const change = { kind: 'sabotage', unitId: unit.id, playerId, target: opt.target, q1: unit.q, r1: unit.r, q, r, from: before, to: opt.to };
     this._record('map_edit', change);
-    this.emitEvent({ event: 'map_edit', ...change });
+    if (this.mode !== 'simultaneous') this.emitEvent({ event: 'map_edit', ...change }); // simultaneous: announced in the playback
     return { ok: true, ...change };
   }
 
@@ -209,7 +209,7 @@ class GameRoom {
     unit.speedRemaining = Math.max(0, rules.snap(unit.speedRemaining - ab.cost));
     const change = { kind, unitId: unit.id, playerId, target: opt.target, q1: unit.q, r1: unit.r, q, r, from: before, to };
     this._record('map_edit', change);
-    this.emitEvent({ event: 'map_edit', ...change });
+    if (this.mode !== 'simultaneous') this.emitEvent({ event: 'map_edit', ...change }); // simultaneous: announced in the playback
     return { ok: true, ...change };
   }
 

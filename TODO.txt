@@ -1,24 +1,36 @@
 
 
 À FAIRE
+
+-   la direction pour un déplacement future n'est pas prise en compte il faut corriger
+-   Les unité semblent avoirs des accout entres les cases quand elles avances j'aimerais quelque choses de plus réaliste
+-   supprimer les points de commandements un général peut donner des ordre à toutes ses troupes
+
+
+
+
 -------
+
+
 
 Nouveau:
-- 3D : soldats et bâtiments dans le style des Royaumes combattants (armures laquées, lances ge, chars, remparts en terre damée, toits à avant-toits relevés)
-- 3D : étendards de chaque armée qui flottent au vent (couleur du joueur, caractère du clan)
-- 3D : ambiance « manga » (contour encré léger, étalonnage plus contrasté)
-- 3D : déplacement des soldats en foule dans la formation (Recast / DetourCrowd)
 - IA plus fine (à préciser : ce qui gêne dans son jeu)
-- petits défauts 3D connus : culées de pont parfois au-dessus de la berge, échelles posées en cours de partie contre une pente déformée, petite encoche de berge au raccord fleuve / alentours
-- audit : durée des combats cachés visible (durationMs), posture prévue au-delà de la partie de marche faite ce tour, map_edit envoyé deux fois (révèle la position de l'espion)
 
-Priorité:
-- 
-Question:
-- coûts de déplacement par type d'unité : proposition cavalerie 2,5 en forêt (au lieu de 1,5), chars 3 en forêt, fleuve +1 pour cavalerie et chars, infanterie inchangée — à valider
-- regles.md indique 2 vitesses pour changer de posture, le code en compte 1
 
 -------
+
+FAIT (15/12/2026)
+- trajet visible dès la sélection d'une unité : le survol montre la route, un clic donne l'ordre (plus besoin d'un premier clic pour activer le tracé) ; en simultané, l'ordre déjà donné (et son sceau de posture) reste affiché tant que la souris ne trace pas un nouveau trajet
+- fanions : la barre de moral disparaît d'un coup en dézoomant (plus de barre pâle qui semble vide)
+- cris des unités à chaque ordre validé (déplacement « Hā ! », attaque « Shā ! », posture, se tourner, construire / saboter, motiver, capacité, fin de manche : clameur de l'armée) ; général seul, voix plus graves pour les unités lourdes ; disparaître ne crie pas
+- mode simultané (audit) : la durée de la relecture ne trahit plus un combat caché (chaque joueur a la durée de ce qu'il voit) ; une posture prévue au-delà de la partie de marche faite ce tour attend son étape ; un sabotage / une construction n'est plus annoncé deux fois (la position de l'espion ne fuit plus)
+- 3D : culées de pont posées dans la berge, échelles du pied au haut de la pente déformée, plus d'encoche de berge au raccord fleuve / alentours
+- 3D : étendards des armées qui flottent dans le sens du vent (même vent que l'herbe et les arbres), caractère du clan toujours lisible
+- 3D : ambiance « manga » : contour encré léger autour des silhouettes (soldats, toits, murs, arbres), qui s'efface au loin ; étalonnage un peu plus contrasté
+- 3D : style Royaumes combattants : armures laquées brillantes (soldats, cavaliers, bardes des chevaux), hallebardes ge (lame en crochet) mêlées aux ji chez les lanciers, remparts en terre damée (strates et panneaux de coffrage, pied en pierre) ; chars et toits à avant-toits relevés déjà présents
+- 3D : soldats en foule dans la formation : chacun contourne les camarades qui lui barrent le chemin au lieu de les traverser, et les soldats de deux unités voisines (combat, croisement) ne s'interpénètrent plus
+- 3D : plus d'arbres ni de buissons dans l'eau (fleuves, lits et berges des ruisseaux)
+- 3D : bords des fleuves et ruisseaux décorés : touffes de roseaux et massettes par endroits le long de l'eau, galets sur la rive (pas sur les routes, ponts, bâtiments ni cascades)
 
 FAIT (10/12/2026)
 - 3D : terrain organique, plus calqué sur les cases : tracés des pentes, falaises et berges déformés, falaises rocheuses non verticales, hauteur visible d'un niveau réduite (0,6) ; centres des cases à la hauteur des règles, fleuves toujours en eau

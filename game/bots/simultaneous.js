@@ -280,8 +280,18 @@ function planOrders(room, playerId, profile) {
       }
       targets = targets.filter(t => inRange(world, u, u.q, u.r, t));
       if (targets.length && allowed) {
-        const t = blunder ? pick(rng, targets)
-          : targets.slice().sort((a, b) => B.targetScore(world, profile, u, b, u.q, u.r) - B.targetScore(world, profile, u, a, u.q, u.r))[0];
+        // volleys are coordinated with the strikes already planned: finish what the melee leaves standing, no arrows
+        // wasted on a unit expected to fall anyway
+        const volley = (t) => {
+          const base = B.targetScore(world, profile, u, t, u.q, u.r);
+          const already = assigned.get(t.id) || 0;
+          if (!tactics || !already) return base;
+          if (already >= t.vitality * 1.1) return base - 40 * tactics;
+          const mine = B.strike(world, u, t, u.q, u.r).expected;
+          return base + 12 * tactics + (already + mine >= t.vitality ? 25 * tactics : 0);
+        };
+        const t = blunder ? pick(rng, targets) : targets.slice().sort((a, b) => volley(b) - volley(a))[0];
+        if (!blunder) assigned.set(t.id, (assigned.get(t.id) || 0) + B.strike(world, u, t, u.q, u.r).expected);
         const order = { type: 'attack', targetId: t.id };
         const st = B.attackStance(u);
         if (st && st !== u.stance && u.speedRemaining > 0 && rng() < profile.stance) order.stance = st;

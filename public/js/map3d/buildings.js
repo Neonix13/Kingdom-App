@@ -243,6 +243,17 @@ uniform int uCutN;`)
           float col = ( vPWorld.x * 0.7 + vPWorld.z * 0.7 ) * 6.0 + 0.5 * floor( row );
           float j = max( smoothstep( 0.82, 0.95, abs( fract( row ) - 0.5 ) * 2.0 ), smoothstep( 0.88, 0.97, abs( fract( col ) - 0.5 ) * 2.0 ) );
           m *= ( 1.0 - 0.35 * j ) * ( 0.85 + 0.3 * texture2D( uNoise, floor( vec2( row, col ) ) * 0.0731 ).g );
+        } else if ( vK > 4.5 ) {
+          // rammed earth: tamped layers of slightly different tones, a fine seam between lifts, staggered formwork panels
+          float row = vPWorld.y * 7.0 + 0.25 * texture2D( uNoise, vec2( ( vPWorld.x + vPWorld.z ) * 0.08, 0.5 ) ).r;
+          float lift = floor( row );
+          float pan = ( vPWorld.x * 0.7 + vPWorld.z * 0.7 ) * 0.55 + 0.5 * floor( lift / 4.0 );
+          float tone = texture2D( uNoise, vec2( lift * 0.137, floor( pan ) * 0.219 ) ).g;
+          float seam = smoothstep( 0.8, 0.97, abs( fract( row ) - 0.5 ) * 2.0 );
+          float joint = smoothstep( 0.965, 0.995, abs( fract( pan ) - 0.5 ) * 2.0 );
+          float grit = texture2D( uNoise, vec2( ( vPWorld.x + vPWorld.z ) * 2.5, vPWorld.y * 2.5 ) ).b;
+          float blot = texture2D( uNoise, vec2( ( vPWorld.x + vPWorld.z ) * 0.35, vPWorld.y * 0.6 ) ).r;
+          m = ( 0.88 + 0.18 * tone ) * ( 0.84 + 0.3 * grit ) * ( 0.85 + 0.3 * blot ) * ( 1.0 - 0.13 * seam ) * ( 1.0 - 0.1 * joint );
         } else if ( vK > 3.5 ) {
           // floor planks: parallel boards with seams, staggered butt joints and grain
           float pr = vPWorld.z * 11.0;
@@ -873,8 +884,9 @@ uniform int uCutN;`)
       const bank = (h, land) => {
         const c = cen(h), o = cen(land);
         const dx = (o.x - c.x) / sqrt3, dz = (o.z - c.z) / sqrt3;
-        const x = (c.x + o.x) / 2 + dx * 0.38, z = (c.z + o.z) / 2 + dz * 0.38;
-        return { x, z, y: Math.max(groundHeight(x, z), land.height * HEX_HEIGHT_STEP) + 0.05 };
+        const x = (c.x + o.x) / 2 + dx * 0.55, z = (c.z + o.z) / 2 + dz * 0.55;
+        // the deck lands on the top of the bank it finds (the organic bank may lie below the rule height), never in the water
+        return { x, z, y: Math.max(groundHeight(x, z), groundHeight(x + dx * 0.2, z + dz * 0.2), WATER_LEVEL + 0.12) + 0.03 };
       };
       const A = bank(chain[0], endA), Bk = bank(chain[chain.length - 1], endB);
       const curve = new THREE.CatmullRomCurve3([V(A.x, 0, A.z), ...chain.map(h => { const c = cen(h); return V(c.x, 0, c.z); }), V(Bk.x, 0, Bk.z)], false, 'centripetal');

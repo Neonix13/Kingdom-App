@@ -118,6 +118,15 @@ function validateOrder(room, playerId, unit, raw) {
   const S = RULES.simultaneous;
   if (!raw || typeof raw !== 'object' || !ORDER_TYPES.includes(raw.type)) return { error: 'Ordre invalide.' };
   if (unit.isFleeing) return { error: `${unit.name} est en fuite.` };
+  // a stance on a step of a march (stanceAt): one of the route's stance changes, taken and paid in the turn the walk
+  // reaches its step (not squeezed into this turn's part when the step lies beyond it)
+  if (raw.march === true && raw.type === 'move' && raw.stance != null && raw.stance !== unit.stance && !unit.isGeneral
+      && isInt(raw.stanceAt) && raw.stanceAt >= 1 && Array.isArray(raw.path) && raw.stanceAt <= raw.path.length) {
+    const steps = Array.isArray(raw.stanceSteps) ? raw.stanceSteps.slice() : [];
+    if (!steps.some(s => s && s.at === raw.stanceAt)) steps.push({ at: raw.stanceAt, stance: raw.stance });
+    steps.sort((a, b) => ((a && a.at) || 0) - ((b && b.at) || 0));
+    raw = { ...raw, stance: undefined, stanceAt: undefined, stanceSteps: steps };
+  }
   const order = { type: raw.type };
   let budget = unit.speedRemaining || 0;
   if (raw.stance != null && raw.stance !== unit.stance) {
@@ -365,12 +374,16 @@ const simultaneous = {
   stateFor(room, playerId) {
     const sim = ensureSim(room);
     const status = simultaneous.commitStatus(room);
+    // a player gets its own start / end (from its own playback), never the server's latest one
+    const ownStart = playerId && sim.planningStartsFor && sim.planningStartsFor[playerId] != null ? sim.planningStartsFor[playerId] : null;
+    const sec = room.settings.planningTimer;
+    const ownEnd = sim.playback && playerId && sim.playback.ends && sim.playback.ends[playerId] != null ? sim.playback.ends[playerId] : null;
     const planning = {
       turn: room.turn,
-      endsAt: sim.planningEndsAt || null,
-      startsAt: sim.planningStartsAt || null,
+      endsAt: ownStart != null ? (sec > 0 ? ownStart + sec * 1000 : null) : sim.planningEndsAt || null,
+      startsAt: ownStart != null ? ownStart : sim.planningStartsAt || null,
       committed: status.committed,
-      playbackEndsAt: sim.playback ? sim.playback.endsAt : null,
+      playbackEndsAt: sim.playback ? (ownEnd != null ? ownEnd : sim.playback.endsAt) : null,
     };
     const p = playerId && room.getPlayer(playerId);
     if (p) {

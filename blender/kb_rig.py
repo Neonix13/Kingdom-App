@@ -5,7 +5,7 @@ import bpy, bmesh, math, sys
 from mathutils import Matrix, Vector
 
 FK = dict(helmet=1, bun=2, hood=3, straw=4, lamellar=5, round=6, tower=7, spear=8, ji=9, sword=10, crossbow=11,
-          quiver=12, fork=13, hammer=14, shovel=15, pole=16, daggers=17, planks=18, cloak=19)
+          quiver=12, fork=13, hammer=14, shovel=15, pole=16, daggers=17, planks=18, cloak=19, ge=20)
 COL = dict(skin=0xd6a47a, pants=0x3a332c, belt=0x2b1e14, armor=0x3f342b, metal=0x56534f, bronze=0xa8843f,
            gold=0xd9a93a, wood=0x6e4c2c, woodLight=0xa07a4a, hair=0x1b1410, steel=0xcfcfca, dark=0x2a2a31,
            straw=0xc8a85e, leather=0x5a3b22, cream=0xe6dcc4, red=0x8e2a22, lacquer=0x2a1e1a, cord=0xb8462e)

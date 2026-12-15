@@ -198,6 +198,7 @@
     if (!unit || route.unitId !== unit.id) { route.unitId = null; route.waypoints = []; }
     if (!unit || !st.step || st.step.unitId !== unit.id) st.step = null;
     selectedUnit = unit && unit.isMine ? unit : null;
+    traceFor = selectedUnit ? selectedUnit.id : null;
     st.tool = null;
     computeTiles(selectedUnit);
     showUnitDetail(selectedUnit || unit || null);
@@ -662,6 +663,7 @@
           }
           break;
         case 'combat': applyCombat(e, animate); break;
+        case 'map_edit': if (animate) notifyMapEdit(e); break;
         case 'shot_lost':
           if (animate && u) notify(`${u.name} : tir perdu, la cible n'est jamais passée à portée.`, 'info');
           break;
